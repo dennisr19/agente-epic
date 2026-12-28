@@ -1,0 +1,23 @@
+/** Lo mínimo de D1 que usa el agente, sobre una base en memoria. */
+export function d1(base) {
+  const prepare = (sql) => {
+    const con = (valores) => ({
+      bind: (...nuevos) => con(nuevos),
+      all: async () => ({ results: base.prepare(sql).all(...valores) }),
+      first: async () => base.prepare(sql).get(...valores) ?? null,
+      run: async () => base.prepare(sql).run(...valores),
+    })
+    return con([])
+  }
+  const batch = async (sentencias) => {
+    base.exec("BEGIN")
+    try {
+      for (const sentencia of sentencias) await sentencia.run()
+      base.exec("COMMIT")
+    } catch (error) {
+      base.exec("ROLLBACK")
+      throw error
+    }
+  }
+  return { prepare, batch }
+}

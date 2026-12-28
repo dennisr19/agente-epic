@@ -5,7 +5,10 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "migrate": "wrangler d1 migrations apply sistema-administrativo-epic --remote",
-    "deploy": "wrangler deploy"
+    "construir": "node scripts/construir.mjs"
   },
-  "devDependencies": { "wrangler": "^4.127.1" }
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.127.1"
+  }
 }

@@ -1,0 +1,205 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
+import { beforeEach, test } from "node:test"
+import { atender, ejecutar } from "../src/panel/api.js"
+import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
+import { cargarCatalogos } from "../src/panel/catalogo.js"
+import { guardarOperacion, verOperacion } from "../src/panel/operacion.js"
+import { normalizarHora } from "../src/panel/valores.js"
+import { d1 } from "./d1.js"
+
+const CATALOGO = "id TEXT PRIMARY KEY, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1, updated_at INTEGER"
+const ESQUEMA = `
+CREATE TABLE tours (${CATALOGO}, description TEXT, price_cents INTEGER DEFAULT 0, kind TEXT, includes_meals INTEGER DEFAULT 0);
+CREATE TABLE guides (${CATALOGO}, phone TEXT, email TEXT);
+CREATE TABLE drivers (${CATALOGO}, phone TEXT, license TEXT);
+CREATE TABLE hotels (${CATALOGO}, phone TEXT, address TEXT, email TEXT);
+CREATE TABLE agents (${CATALOGO}, phone TEXT, company TEXT, email TEXT);
+CREATE TABLE meal_options (${CATALOGO});
+CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
+  customer_name TEXT, people INTEGER, tour_id TEXT, hotel_id TEXT, pickup_point TEXT, driver_id TEXT, guide_id TEXT,
+  agent_id TEXT, net_rate_cents INTEGER DEFAULT 0, deposit_cents INTEGER DEFAULT 0, note TEXT, payment_pending INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'confirmed', guide_paid_at INTEGER, agent_commission_paid_at INTEGER, updated_at INTEGER,
+  UNIQUE (organization_id, code));
+INSERT INTO tours (id, organization_id, name) VALUES ('t1','o','Manuel Antonio'), ('t2','o','Kayak al Manglar'), ('t3','o','Manuel Antonio Privado');
+INSERT INTO guides (id, organization_id, name, phone) VALUES
+  ('g1','o','César Ríos','88887777'), ('g2','o','Jorge Conejo',NULL), ('g3','o','Cesar & Conejo',NULL), ('g4','o','Pendiente',NULL);
+INSERT INTO drivers (id, organization_id, name) VALUES ('d1','o','Ana Mora');
+INSERT INTO hotels (id, organization_id, name) VALUES ('h1','o','The Falls');
+INSERT INTO agents (id, organization_id, name) VALUES ('a1','o','César Córdoba'), ('a2','o','Los Altos');`
+
+const AHORA = Date.parse("2027-01-10T15:00:00-06:00")
+const YO = "yo@epic.test"
+let base, env, catalogos
+
+const reserva = (id, code, date, time, cliente, people, extra = {}) => {
+  const fila = { id, organization_id: "o", code, date, time, customer_name: cliente, people, tour_id: "t1", net_rate_cents: 6000, ...extra }
+  const columnas = Object.keys(fila)
+  base.prepare(`INSERT INTO reservations (${columnas}) VALUES (${columnas.map(() => "?")})`).run(...Object.values(fila))
+}
+const una = (id) => base.prepare("SELECT * FROM reservations WHERE id = ?").get(id)
+const pedir = async (plan) => ejecutar(env, await cargarCatalogos(env), plan, YO, AHORA)
+const cambiar = (accion, resto) => pedir({ intencion: "cambiar", cambios: [{ accion, ...resto }] })
+const campos = (datos) => Object.entries(datos).map(([campo, valor]) => ({ campo, valor }))
+
+beforeEach(async () => {
+  base = new DatabaseSync(":memory:")
+  base.exec(ESQUEMA)
+  base.exec(readFileSync(new URL("../migrations/0002_panel.sql", import.meta.url), "utf8"))
+  env = { DB: d1(base), ORGANIZACION_ID: "o" }
+  reserva("v1", "T1", "2027-01-02", "07:30", "Vieja Uno", 2, { guide_id: "g1", agent_id: "a2" })
+  reserva("v2", "T2", "2027-01-02", "07:30", "Vieja Dos", 3, { guide_id: "g1" })
+  reserva("v3", "T3", "2027-01-03", "07:30", "Vieja Tres", 4, { guide_id: "g3" })
+  reserva("v4", "T4", "2027-01-04", "09:00", "Vieja Cuatro", 1, { guide_id: "g2", tour_id: "t2" })
+  reserva("f1", "T9", "2027-01-12", "07:30", "Juan Pérez", 2)
+  reserva("f2", "T10", "2027-01-12", "07:30", "Laura Soto", 3, { guide_id: "g4" })
+  reserva("f3", "T11", "2027-01-12", "08:30", "Marta Gil", 2, { tour_id: "t3" })
+  catalogos = await cargarCatalogos(env)
+})
+
+test("propone un cambio, lo guarda solo al aprobarlo y lo deshace", async () => {
+  const { propuesta } = await cambiar("cambiar_reservas", {
+    filtro: { cliente: "juan perez" },
+    campos: campos({ fecha: "+1", hora: "2pm", personas: 4, guia: "jorge", nota_agregar: "Vegetariano" }),
+  })
+  assert.equal(una("f1").people, 2)
+  assert.deepEqual(propuesta.operaciones[0].lineas.map(({ campo, despues }) => [campo, despues]), [
+    ["Fecha", "13/01/2027"], ["Hora", "14:00"], ["Personas", "4"], ["Guía", "Jorge Conejo"], ["Nota", "Vegetariano"],
+  ])
+  await aprobar(env, { id: propuesta.id }, YO, AHORA + 1000)
+  assert.deepEqual([una("f1").date, una("f1").time, una("f1").people, una("f1").guide_id], ["2027-01-13", "14:00", 4, "g2"])
+  await assert.rejects(aprobar(env, { id: propuesta.id }, YO, AHORA), /ya se guardó/)
+  assert.equal((await historial(env))[0].estado, "guardado")
+  await deshacer(env, { id: propuesta.id }, AHORA + 2000)
+  assert.deepEqual([una("f1").date, una("f1").time, una("f1").people, una("f1").guide_id, una("f1").note], ["2027-01-12", "07:30", 2, null, null])
+})
+
+test("no pisa lo que otra persona cambió mientras tanto ni acepta la aprobación de otro", async () => {
+  const { propuesta } = await cambiar("cambiar_reservas", { filtro: { codigos: ["9"] }, campos: campos({ personas: 5 }) })
+  await assert.rejects(aprobar(env, { id: propuesta.id }, "otra@epic.test", AHORA), /No encontré/)
+  await assert.rejects(aprobar(env, { id: propuesta.id }, YO, AHORA + 2 * 3600_000), /más de una hora/)
+  base.exec("UPDATE reservations SET people = 6 WHERE id = 'f1'")
+  await assert.rejects(aprobar(env, { id: propuesta.id }, YO, AHORA), /Alguien cambió/)
+  assert.equal(una("f1").people, 6)
+})
+
+test("se puede aprobar solo una parte", async () => {
+  const { propuesta } = await cambiar("cambiar_reservas", { filtro: { desde: "2027-01-12", hasta: "2027-01-12" }, campos: campos({ chofer: "ana" }) })
+  assert.equal(propuesta.operaciones.length, 3)
+  await aprobar(env, { id: propuesta.id, incluidos: [1] }, YO, AHORA)
+  assert.deepEqual(["f1", "f2", "f3"].map((id) => una(id).driver_id), ["d1", null, null])
+})
+
+test("crea una reserva con el siguiente código y la tarifa habitual, y avisa de lo que falta", async () => {
+  await assert.rejects(cambiar("crear_reserva", { campos: campos({ cliente: "Eva", tour: "Manuel Antonio" }) }), /me falta: fecha, hora, personas/)
+  for (const n of [1, 2, 3]) reserva(`h${n}`, `T2${n}`, "2027-01-05", "07:30", `H${n}`, 2, { hotel_id: "h1", net_rate_cents: 5500 })
+  const { propuesta } = await cambiar("crear_reserva", {
+    campos: campos({ cliente: "Juan Perez", tour: "Manuel Antonio", fecha: "2027-01-12", hora: "07:30", personas: "2", hotel: "falls" }),
+  })
+  assert.match(propuesta.operaciones[0].avisos.join(" "), /Ya hay una reserva de Juan Pérez.*tarifa habitual.*\$55/)
+  const { texto } = await aprobar(env, { id: propuesta.id }, YO, AHORA)
+  assert.match(texto, /T24/)
+  const nueva = base.prepare("SELECT * FROM reservations WHERE code = 'T24'").get()
+  assert.deepEqual([nueva.net_rate_cents, nueva.hotel_id, nueva.payment_pending], [5500, "h1", 1])
+  await deshacer(env, { id: propuesta.id }, AHORA)
+  assert.equal(una(nueva.id).status, "cancelled")
+})
+
+test("rechaza valores dudosos en vez de adivinarlos", async () => {
+  const f9 = { filtro: { codigos: ["T9"] } }
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ hora: "7" }) }), /No entendí el valor de hora/)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ fecha: "2027-02-30" }) }), /fecha/)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ tarifa: "30000 colones" }) }), /en dólares/)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ nota: "Visa 4111 1111 1111 1111" }) }), /tarjeta/)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ organization_id: "x" }) }), /No puedo cambiar/)
+  await assert.rejects(cambiar("cambiar_reservas", { filtro: { cliente: "" }, campos: campos({ estado: "cancelled" }) }), /Qué reserva/)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ guia: "ces" }) }), (error) => error.opciones.length === 2)
+  assert.deepEqual(["7:30", "2pm", "12 am", "19:05", "7", "25:00"].map(normalizarHora), ["07:30", "14:00", "00:00", "19:05", null, null])
+})
+
+test("agrega y cambia guías sin duplicarlos", async () => {
+  const { propuesta } = await cambiar("crear_registro", { catalogo: "guia", nombre: "Pedro Mora", campos: campos({ telefono: "8888 1234" }) })
+  await aprobar(env, { id: propuesta.id }, YO, AHORA)
+  assert.equal(base.prepare("SELECT phone FROM guides WHERE name = 'Pedro Mora'").get().phone, "8888 1234")
+  await assert.rejects(cambiar("crear_registro", { catalogo: "guia", nombre: "pedro mora", campos: [{ campo: "correo", valor: "a@b.co" }] }), /Ya existe/)
+  const segunda = await cambiar("cambiar_registro", { catalogo: "guia", nombre: "pedro", campos: campos({ activo: "no" }) })
+  await aprobar(env, { id: segunda.propuesta.id }, YO, AHORA)
+  assert.equal(base.prepare("SELECT active FROM guides WHERE name = 'Pedro Mora'").get().active, 0)
+})
+
+test("no inventa cuánto se debe: pide el pago y después suma en dólares por salida", async () => {
+  const antes = await pedir({ intencion: "deuda", nombre: "cesar", catalogo: "guia" })
+  assert.match(antes.bloques[0].texto, /no cuánto se le paga/)
+  const { propuesta } = await cambiar("regla_pago", { catalogo: "guia", nombre: "cesar rios", campos: campos({ modo: "salida", valor: 50 }) })
+  await aprobar(env, { id: propuesta.id }, YO, AHORA)
+  const despues = await pedir({ intencion: "deuda", nombre: "cesar", catalogo: "guia" })
+  // Dos reservas de la misma salida se pagan una vez. La del equipo no se suma sin saber cómo se reparte.
+  assert.match(despues.bloques[0].texto, /A César Ríos se le deben \$50 como guía/)
+  assert.match(despues.bloques[1].texto, /Cesar & Conejo tiene sin pagar/)
+  const pago = await cambiar("marcar_pago", { catalogo: "guia", nombre: "cesar rios", filtro: {}, campos: campos({ pagado: "si" }) })
+  await aprobar(env, { id: pago.propuesta.id }, YO, AHORA)
+  assert.equal(una("v1").guide_paid_at, AHORA)
+  const queda = await pedir({ intencion: "deuda", nombre: "cesar rios" })
+  assert.deepEqual(queda.bloques.map(({ texto }) => texto.split(" tiene")[0]), ["Cesar & Conejo"])
+  assert.match((await pedir({ intencion: "deuda", nombre: "pendiente", hasta: "2027-01-05" })).texto, /no hay nada pendiente/)
+})
+
+test("suma la comisión de un agente por porcentaje y busca en guías y agentes si no dicen cuál", async () => {
+  const { propuesta } = await cambiar("regla_pago", { catalogo: "agente", nombre: null, campos: campos({ modo: "porcentaje", valor: "10%" }) })
+  await aprobar(env, { id: propuesta.id }, YO, AHORA)
+  assert.match((await pedir({ intencion: "deuda", nombre: "los altos" })).bloques[0].texto, /\$12 de comisión/)
+  const todos = await pedir({ intencion: "deuda", nombre: null })
+  assert.match(todos.bloques[1].texto, /A los agentes se les deben \$12/)
+})
+
+test("propone un guía libre por salida y guarda solo lo aprobado", async () => {
+  const { salidas, guias } = await verOperacion(env, catalogos, "2027-01-12", AHORA)
+  assert.deepEqual(guias.map(({ nombre }) => nombre), ["César Ríos", "Cesar & Conejo", "Jorge Conejo"].sort())
+  assert.deepEqual(salidas.map(({ tour, personas, guia, asignado }) => [tour, personas, guia, asignado]), [
+    ["Manuel Antonio", 5, "g1", false],
+    ["Manuel Antonio Privado", 2, null, false],
+  ])
+  const asignaciones = salidas[0].reservas.map(({ id }) => ({ id, guia: "g1", chofer: null, antes: { guia: null, chofer: null } }))
+  const { texto, mensajes } = await guardarOperacion(env, catalogos, { fecha: "2027-01-12", asignaciones }, YO, AHORA)
+  assert.match(texto, /guardada/)
+  assert.deepEqual(["f1", "f2", "f3"].map((id) => una(id).guide_id), ["g1", "g1", null])
+  assert.equal(mensajes[0].telefono, "50688887777")
+  await assert.rejects(guardarOperacion(env, catalogos, { fecha: "2027-01-12", asignaciones }, YO, AHORA), /Alguien cambió/)
+  const [cambio] = await historial(env)
+  assert.equal(cambio.resumen, "Operación del 12/01/2027: 2 reservas")
+  await deshacer(env, { id: cambio.id }, AHORA)
+  assert.deepEqual([una("f1").guide_id, una("f2").guide_id], [null, "g4"])
+})
+
+test("las rutas exigen sesión de Epic, la misma organización y el mismo sitio", async () => {
+  const epic = (user) => ({ fetch: async () => Response.json(user && { user }) })
+  const post = (cabeceras) =>
+    new Request("https://epic.test/api/agente/chat", { method: "POST", body: '{"mensajes":[]}', headers: { "Content-Type": "application/json", ...cabeceras } })
+  const propio = { origin: "https://epic.test" }
+  const dueno = { email: YO, organizationId: "o" }
+  assert.equal((await atender(epic(dueno), env, post({ origin: "https://otro.test" }), {}, {})).status, 403)
+  assert.equal((await atender(epic(null), env, post(propio), {}, {})).status, 401)
+  assert.equal((await atender(epic({ ...dueno, organizationId: "x" }), env, post(propio), {}, {})).status, 401)
+  assert.equal((await (await atender(epic(dueno), env, post(propio), {}, {})).json()).aviso, "Escribe qué necesitas.")
+  assert.equal((await atender(epic(dueno), env, new Request("https://epic.test/api/agente/nada"), {}, {})).status, 404)
+})
+
+test("el chat oculta tarjetas al modelo y ejecuta su plan", async () => {
+  let recibido
+  env.AI = { run: async (_modelo, { messages }) => ((recibido = messages.at(-1).content), { response: '{"intencion":"buscar_reservas","filtro":{"cliente":"laura"}}' }) }
+  const epic = { fetch: async () => Response.json({ user: { email: YO, organizationId: "o" } }) }
+  const respuesta = await atender(epic, env, new Request("https://epic.test/api/agente/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", origin: "https://epic.test" },
+    body: JSON.stringify({ mensajes: [{ rol: "usuario", texto: "busca a laura 4111 1111 1111 1111" }] }),
+  }), {}, {})
+  assert.match(recibido, /laura \[número oculto\]/)
+  assert.equal((await respuesta.json()).tabla.filas[0][3], "Laura Soto")
+})
+
+test("si varias reservas tienen el mismo nombre, hay que marcar cuál", async () => {
+  reserva("f4", "T12", "2027-01-20", "07:30", "Juan Pérez", 2)
+  const { propuesta } = await cambiar("cambiar_reservas", { filtro: { cliente: "juan" }, campos: campos({ estado: "cancelled" }) })
+  assert.deepEqual(propuesta.operaciones.map(({ elegir }) => elegir), [true, true])
+  await assert.rejects(aprobar(env, { id: propuesta.id, incluidos: [] }, YO, AHORA), /No elegiste/)
+})

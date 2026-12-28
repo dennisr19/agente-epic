@@ -18,14 +18,14 @@ test("conserva las páginas de Epic y corre el agente cada 5 minutos aunque fall
     }),
   }
   const epic = {
-    fetch: () => "página",
+    fetch: async () => Response.json("página"),
     scheduled: async () => {
       propias++
       throw new Error("Recepcionista HTTP 500")
     },
   }
   const worker = conAgente(epic)
-  assert.equal(worker.fetch, epic.fetch)
+  assert.equal(await (await worker.fetch(new Request("https://epic.test/api/export"), {}, {})).json(), "página")
   await assert.rejects(worker.scheduled(minuto(11), { DB }, {}), /Recepcionista/)
   assert.equal(turnos, 0)
   await assert.rejects(worker.scheduled(minuto(15), { DB }, {}), /Recepcionista/)

@@ -1,0 +1,7 @@
+// La entrada del Worker de Epic: el sistema publicado con el agente alrededor.
+import epic from "./worker.js"
+import { conAgente } from "./epic.js"
+import css from "texto:../web/panel.css"
+import javascript from "texto:../web/panel.js"
+
+export default conAgente(epic, { css, javascript })

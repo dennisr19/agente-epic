@@ -1,0 +1,168 @@
+import { enCostaRica, sumarDias } from "../tiempo.js"
+import { aprobar, deshacer, historial, proponer } from "./cambios.js"
+import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
+import { cuentas, ranking, resumen } from "./cuentas.js"
+import { guardarOperacion, mensajes, verOperacion } from "./operacion.js"
+import { planear } from "./plan.js"
+import { buscarReservas, tablaReservas } from "./reservas.js"
+import { mostrar, NOMBRES } from "./valores.js"
+
+const FILAS_VISIBLES = 60
+
+const json = (datos, estado = 200) =>
+  Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
+
+/** Lo mismo que hace Epic al guardar: avisar a su caché que las reservas y los catálogos cambiaron. */
+async function refrescar(env) {
+  const version = globalThis.process?.env?.OPEN_NEXT_BUILD_ID
+  if (!env.CACHE || !version) return
+  await Promise.all(
+    ["reservations", "catalogs"].map((etiqueta) =>
+      env.CACHE.put(`${version}/${etiqueta}:${env.ORGANIZACION_ID}`, String(Date.now())),
+    ),
+  )
+}
+
+function verCatalogo(catalogos, { catalogo, nombre }) {
+  const definicion = CATALOGOS[catalogo]
+  if (!definicion) throw new Aviso("¿Qué quieres ver: tours, guías, choferes, hoteles o agentes?")
+  const filas = nombre?.trim() ? parecidos(catalogos[catalogo], nombre) : catalogos[catalogo]
+  if (!filas.length) throw new Aviso(`No encontré "${nombre}" en Epic.`)
+  const campos = Object.entries(definicion.campos)
+  return {
+    texto: `${filas.length} ${filas.length === 1 ? "resultado" : "resultados"}.`,
+    tabla: {
+      columnas: campos.map(([campo]) => NOMBRES[campo]),
+      filas: filas.map((fila) => campos.map(([, campo]) => mostrar(catalogos, campo, fila[campo.col]))),
+    },
+  }
+}
+
+const respuestaCliente = (faltan) =>
+  `¡Gracias por contactar a Epic Adventures! Para revisar la disponibilidad, ¿nos confirmas estos datos? ${faltan.join(", ")}.`
+
+const AYUDA =
+  "Puedo buscar reservas, crear o cambiar cualquier dato de Epic, preparar la operación de un día y decirte cuánto se le debe a un guía o a un agente. Antes de guardar siempre te enseño el cambio."
+
+export async function ejecutar(env, catalogos, plan, usuario, ahora) {
+  const utiles = (Array.isArray(plan.cambios) ? plan.cambios : []).filter(
+    (cambio) => cambio?.accion && (cambio.campos?.length || cambio.accion === "marcar_pago"),
+  )
+  // Un cambio con todos sus datos vale más que la etiqueta que le puso el modelo.
+  const intencion = plan.intencion === "operacion" && utiles.length ? "cambiar" : plan.intencion
+  switch (intencion) {
+    case "cambiar":
+      return { propuesta: await proponer(env, catalogos, utiles, usuario, ahora) }
+    case "buscar_reservas": {
+      const filtro = { ...plan.filtro }
+      filtro.desde ||= plan.desde
+      filtro.hasta ||= plan.hasta
+      const filas = await buscarReservas(env, catalogos, filtro)
+      if (!filas.length) return { texto: "No hay reservas así en Epic." }
+      const visibles = filas.length > FILAS_VISIBLES ? filas.slice(-FILAS_VISIBLES) : filas
+      const personas = filas.reduce((suma, { people }) => suma + people, 0)
+      return {
+        texto: `${filas.length} ${filas.length === 1 ? "reserva" : "reservas"}, ${personas} ${personas === 1 ? "pasajero" : "pasajeros"}.${visibles.length < filas.length ? ` Te muestro las ${FILAS_VISIBLES} más recientes.` : ""}`,
+        tabla: tablaReservas(catalogos, visibles),
+      }
+    }
+    case "ver_catalogo":
+      return verCatalogo(catalogos, plan)
+    case "resumen":
+      return resumen(env, catalogos, { desde: plan.desde ?? plan.filtro?.desde, hasta: plan.hasta ?? plan.filtro?.hasta }, ahora)
+    case "ranking":
+      return ranking(env, catalogos, plan, ahora)
+    case "deuda":
+      return cuentas(env, catalogos, { persona: plan.nombre, tipo: plan.catalogo, desde: plan.desde, hasta: plan.hasta }, ahora)
+    case "operacion":
+      return { operacion: plan.desde ?? sumarDias(enCostaRica(ahora).fecha, 1), texto: "Aquí está la operación con un guía propuesto para cada salida. Revísala y guárdala." }
+    default:
+      return { texto: plan.mensaje?.trim() || AYUDA }
+  }
+}
+
+function leerConversacion(entrada) {
+  if (!Array.isArray(entrada) || !entrada.length) throw new Aviso("Escribe qué necesitas.")
+  const lista = entrada.slice(-7).map(({ rol, texto }) => ({
+    role: rol === "agente" ? "assistant" : "user",
+    content: String(texto ?? "")
+      .slice(0, 6000)
+      .replace(/(?:\d[ -]?){13,19}/g, "[número oculto]"),
+  }))
+  if (lista.at(-1).role !== "user" || !lista.at(-1).content.trim()) throw new Aviso("Escribe qué necesitas.")
+  return lista
+}
+
+const rutas = {
+  async "POST chat"({ env, catalogos, usuario, ahora, cuerpo }) {
+    const conversacion = leerConversacion(cuerpo.mensajes)
+    let plan
+    try {
+      plan = await planear(env, catalogos, conversacion, ahora)
+    } catch {
+      throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
+    }
+    try {
+      return await ejecutar(env, catalogos, plan, usuario, ahora)
+    } catch (error) {
+      if (error.faltan) return { texto: error.message, copiar: respuestaCliente(error.faltan) }
+      throw error
+    }
+  },
+  async "POST aprobar"({ env, usuario, ahora, cuerpo }) {
+    const respuesta = await aprobar(env, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  async "POST deshacer"({ env, ahora, cuerpo }) {
+    const respuesta = await deshacer(env, cuerpo, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  "GET operacion": ({ env, catalogos, ahora, url }) => verOperacion(env, catalogos, url.searchParams.get("fecha"), ahora),
+  async "POST operacion"({ env, catalogos, usuario, ahora, cuerpo }) {
+    const respuesta = await guardarOperacion(env, catalogos, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  "GET mensajes": async ({ env, catalogos, url }) => ({ mensajes: await mensajes(env, catalogos, url.searchParams.get("fecha")) }),
+  "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
+  "GET hoy": ({ env, catalogos, ahora }) => resumen(env, catalogos, {}, ahora),
+  async "GET correos"({ env }) {
+    const { results } = await env.DB.prepare(
+      `SELECT body AS texto, received_at AS recibido FROM reception_messages
+       WHERE organization_id = ? AND channel = 'gmail' ORDER BY received_at DESC LIMIT 8`,
+    )
+      .bind(env.ORGANIZACION_ID)
+      .all()
+    return { correos: results }
+  },
+}
+
+async function sesion(epic, peticion, entorno, ctx) {
+  const url = new URL("/api/auth/get-session", peticion.url)
+  const respuesta = await epic.fetch(new Request(url, { headers: { cookie: peticion.headers.get("cookie") ?? "" } }), entorno, ctx)
+  return respuesta.ok ? (await respuesta.json())?.user : null
+}
+
+/** Las rutas del panel. Cada una comprueba la sesión de Epic, como sus propias acciones. */
+export async function atender(epic, env, peticion, entorno, ctx) {
+  const url = new URL(peticion.url)
+  const ruta = rutas[`${peticion.method} ${url.pathname.replace("/api/agente/", "")}`]
+  if (!ruta) return json({ error: "No existe" }, 404)
+  if (peticion.method === "POST") {
+    const mismoSitio = peticion.headers.get("origin") === url.origin
+    if (!mismoSitio || !peticion.headers.get("content-type")?.startsWith("application/json")) return json({ error: "No permitido" }, 403)
+  }
+  const usuario = await sesion(epic, peticion, entorno, ctx)
+  if (!usuario || usuario.organizationId !== env.ORGANIZACION_ID) return json({ error: "Vuelve a iniciar sesión en Epic." }, 401)
+  try {
+    const cuerpo = peticion.method === "POST" ? await peticion.json() : null
+    const catalogos = await cargarCatalogos(env)
+    return json(await ruta({ env, catalogos, usuario: usuario.email, ahora: Date.now(), cuerpo, url }))
+  } catch (error) {
+    if (error instanceof Aviso) return json({ aviso: error.message, opciones: error.opciones })
+    console.error(JSON.stringify({ evento: "panel:falla", ruta: url.pathname, error: String(error?.stack ?? error).slice(0, 800) }))
+    return json({ error: "No se pudo completar. Inténtalo otra vez." }, 500)
+  }
+}
