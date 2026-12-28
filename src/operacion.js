@@ -8,7 +8,7 @@ const LIMITE_TOURS = 800
 const whatsappListo = (env) =>
   Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_NUMERO_ID && env.WHATSAPP_VERSION && env.WHATSAPP_PLANTILLA)
 
-/** "Cesar & Conejo" son dos guías: cada uno se busca por su nombre entre los guías activos. */
+/** "Cesar & Vega" son dos guías: cada uno se busca por su nombre entre los guías activos. */
 function separarEquipo(fila, guias) {
   if (!fila.guia?.includes("&")) return [fila]
   return fila.guia.split("&").map((nombre) => {

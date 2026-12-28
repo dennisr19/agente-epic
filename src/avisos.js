@@ -1,6 +1,7 @@
+import { porPreguntar, SOLICITUDES } from "./clientes.js"
 import { escaparHtml } from "./texto.js"
 
-export async function enviarCorreo(env, { asunto, html, clave }) {
+export async function enviarCorreo(env, { asunto, html, clave, para = env.CORREO_DUENO, responderA }) {
   const respuesta = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -9,7 +10,7 @@ export async function enviarCorreo(env, { asunto, html, clave }) {
       // Un reintento con la misma clave no manda el correo dos veces.
       "Idempotency-Key": clave,
     },
-    body: JSON.stringify({ from: env.CORREO_DESDE, to: env.CORREO_DUENO, subject: asunto, html }),
+    body: JSON.stringify({ from: env.CORREO_DESDE, to: para, reply_to: responderA, subject: asunto, html }),
     signal: AbortSignal.timeout(15_000),
   })
   if (!respuesta.ok) throw new Error(`Resend HTTP ${respuesta.status}`)
@@ -21,7 +22,7 @@ export const puedeAvisar = (env) => Boolean(env.RESEND_API_KEY && env.CORREO_DUE
 export async function avisarPendientes(env, ahora) {
   if (!puedeAvisar(env)) return
   const { results } = await env.DB.prepare(
-    "SELECT * FROM agente_correos WHERE estado = 'revisar' AND avisado_en IS NULL LIMIT 5",
+    `${SOLICITUDES} AND c.avisado_en IS NULL LIMIT 5`,
   ).all()
   for (const correo of results) {
     const datos = JSON.parse(correo.datos ?? "null") ?? {}
@@ -42,6 +43,11 @@ export async function avisarPendientes(env, ahora) {
       html: [
         `<p>El agente no la registró. ${escaparHtml(correo.motivo)}</p>`,
         `<ul>${filas.map(([nombre, valor]) => `<li><b>${nombre}:</b> ${escaparHtml(valor)}</li>`).join("")}</ul>`,
+        correo.enviada_en
+          ? "<p>Ya le pregunté al cliente por correo. Si responde con lo que falta, la reserva se crea sola.</p>"
+          : porPreguntar(correo, ahora)
+            ? `<p><a href="${escaparHtml(env.PANEL)}?control"><b>Preguntarle al cliente desde Epic</b></a></p>`
+            : "",
         `<p><a href="https://mail.google.com/mail/#all/${encodeURIComponent(correo.id)}">Abrir el correo original</a></p>`,
       ].join(""),
     })

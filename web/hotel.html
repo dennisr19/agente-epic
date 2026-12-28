@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reservas Epic Adventures</title>
+<meta property="og:title" content="Reservas Epic Adventures">
+<meta property="og:description" content="Reserva un tour y mira cómo va cada reserva de tu hotel.">
+<meta name="apple-mobile-web-app-title" content="Epic Tours">
+<meta name="theme-color" content="#155f41">
+<style>
+:root { --fondo: #f2f5f3; --hoja: #fff; --tinta: #17251e; --tenue: #56665d; --linea: #d9e1dc; --verde: #1a7a52; --oscuro: #155f41; --suave: #e4f1e9; --alerta: #8a4b00; --mal: #b3261e; }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--fondo); color: var(--tinta); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #7cc7a3; outline-offset: 2px; }
+header { background: var(--oscuro); color: #fff; padding: 20px 16px 0; }
+header > div, main { max-width: 620px; margin: 0 auto; }
+h1 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; }
+header p { opacity: .85; font-size: 15px; }
+nav { display: flex; gap: 4px; margin-top: 16px; }
+nav button { flex: 1; min-height: 48px; border: 0; border-radius: 12px 12px 0 0; background: none; color: #fff; font-weight: 600; }
+nav button[aria-selected=true] { background: var(--fondo); color: var(--tinta); }
+main { padding: 20px 16px 40px; }
+form, .lista { display: grid; gap: 22px; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+legend, .rotulo { font-weight: 700; padding: 0; margin-bottom: 8px; display: block; }
+.opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fila { display: flex; flex-wrap: wrap; gap: 8px; }
+.opcion { min-height: 50px; padding: 10px 14px; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); font-weight: 600; text-align: left; line-height: 1.25; }
+.fila .opcion { text-align: center; }
+.opcion[aria-pressed=true] { background: var(--verde); border-color: var(--verde); color: #fff; }
+input, textarea { width: 100%; min-height: 50px; padding: 12px 14px; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); }
+input[type=date], input[type=time] { width: auto; flex: 1; min-width: 130px; -webkit-appearance: none; appearance: none; }
+textarea { min-height: 84px; resize: vertical; }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.pasos { display: flex; align-items: center; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); min-height: 50px; }
+.pasos button { width: 50px; min-height: 48px; border: 0; background: none; font-size: 24px; color: var(--verde); }
+.pasos input { border: 0; text-align: center; font-weight: 700; padding: 0; min-height: 46px; -moz-appearance: textfield; }
+dl { margin: 12px 0 8px; }
+dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
+dl div:last-child { font-weight: 700; font-size: 18px; border-top: 1.5px solid var(--linea); padding-top: 8px; margin-top: 4px; }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+#leer { width: 100%; margin: 10px 0; text-align: center; color: var(--oscuro); border-color: var(--verde); }
+.pasajero { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; padding: 12px 0; border-top: 1px solid var(--linea); }
+.pasajero input:first-of-type, .pasajero p { grid-column: 1 / -1; }
+.pasajero p { color: var(--alerta); font-size: 15px; }
+.enviar { min-height: 56px; border: 0; border-radius: 14px; background: var(--verde); color: #fff; font-weight: 700; font-size: 18px; }
+.enviar:disabled { opacity: .6; }
+.tenue { color: var(--tenue); font-size: 15px; }
+.falla { color: var(--mal); font-weight: 600; }
+.lista { gap: 12px; }
+.lista h2 { font-size: 17px; margin-top: 8px; }
+.lista h2::first-letter { text-transform: uppercase; }
+article { background: var(--hoja); border: 1.5px solid var(--linea); border-radius: 14px; padding: 14px 16px; display: grid; gap: 2px; }
+article.nueva { border-color: var(--verde); }
+article strong { font-size: 17px; }
+.estado { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--linea); font-weight: 600; font-size: 15px; color: var(--oscuro); }
+.estado::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.enviada { color: var(--alerta); }
+.enviada::before { background: none; border: 2.5px solid currentColor; }
+.cancelada { color: var(--mal); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><div><h1 id="hotel">Reservas Epic Adventures</h1><p id="saludo">Abriendo…</p>
+<nav role="tablist" hidden><button type="button" role="tab" id="ir-nueva" aria-selected="true">Nueva reserva</button><button type="button" role="tab" id="ir-lista" aria-selected="false">Reservas del hotel</button></nav></div></header>
+<main>
+<form id="nueva" hidden novalidate>
+  <fieldset><legend>Tour</legend><div class="opciones" id="tours"></div></fieldset>
+  <fieldset><legend>Fecha</legend><div class="fila" id="fechas"></div></fieldset>
+  <fieldset><legend>Hora de recogida</legend><div class="fila" id="horas"><p class="tenue">Escoge primero el tour.</p></div></fieldset>
+  <label><span class="rotulo">Nombre del huésped</span><input name="cliente" maxlength="120" autocomplete="off" autocapitalize="words"></label>
+  <div class="dos">
+    <div><label class="rotulo" for="personas">Personas</label><div class="pasos"><button type="button" aria-label="Quitar una persona">−</button><input id="personas" name="personas" type="text" inputmode="numeric" value="2"><button type="button" aria-label="Agregar una persona">+</button></div></div>
+    <label><span class="rotulo">Habitación</span><input name="habitacion" maxlength="40" autocomplete="off"></label>
+  </div>
+  <fieldset><legend>Precio en dólares</legend>
+    <div class="dos"><label><span class="tenue">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
+    <label><span class="tenue">Depósito por persona, cargado a la habitación</span><input name="deposito" inputmode="decimal" autocomplete="off"></label></div>
+    <dl id="total"></dl>
+    <p class="tenue">El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
+  </fieldset>
+  <fieldset id="pasaportes" hidden><legend>Pasaportes</legend><p class="tenue">El parque los pide para comprar la entrada. La foto no se guarda.</p>
+    <input type="file" id="fotos" accept="image/*" multiple hidden><button type="button" class="opcion" id="leer">Llenar con fotos de los pasaportes</button>
+    <p class="tenue" id="leyendo" role="status" hidden></p>
+    <div id="pasajeros"></div>
+  </fieldset>
+  <label><span class="rotulo">Teléfono del huésped, si lo tienes</span><input name="telefono" type="tel" maxlength="40" autocomplete="off"></label>
+  <label><span class="rotulo">Notas</span><textarea name="nota" maxlength="500" placeholder="Alergias, punto de recogida, peticiones"></textarea></label>
+  <label><span class="rotulo">Contacto en recepción</span><input name="recepcionista" maxlength="60" autocomplete="name" placeholder="Tu nombre"></label>
+  <p id="aviso" class="falla" role="alert" hidden></p>
+  <button class="enviar">Enviar reserva</button>
+</form>
+<section id="reservas" class="lista" hidden></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const nodo = (etiqueta, clase, texto) => Object.assign(document.createElement(etiqueta), { className: clase ?? "", textContent: texto ?? "" })
+const ruta = "/api/hotel/" + location.pathname.split("/").pop()
+const formulario = $("nueva"), campos = formulario.elements
+const elegido = { tour: null, fecha: null, hora: null }
+let tours = [], reservas = [], hoy = "", envio = crypto.randomUUID(), pasajeros = [], ultima = null, buscado = "", anteriores = false
+
+const mover = (fecha, dias) => new Date(Date.parse(fecha + "T12:00:00Z") + dias * 864e5).toISOString().slice(0, 10)
+const larga = (fecha) => fecha === hoy ? "Hoy" : fecha === mover(hoy, 1) ? "Mañana"
+  : new Date(fecha + "T12:00:00Z").toLocaleDateString("es-CR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC", ...(fecha.slice(0, 4) !== hoy.slice(0, 4) && { year: "numeric" }) })
+const hora12 = (hora) => hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "a. m." : "p. m."}` : "Hora por confirmar"
+
+async function pedir(cuerpo) {
+  let respuesta
+  try {
+    respuesta = await fetch(ruta, cuerpo && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) })
+  } catch {
+    throw new Error("No hay conexión. Revisa el internet e inténtalo otra vez.")
+  }
+  const datos = await respuesta.json().catch(() => ({}))
+  if (!respuesta.ok || datos.aviso) throw new Error(datos.aviso ?? datos.error ?? "No se pudo completar. Inténtalo otra vez.")
+  return datos
+}
+
+/** Botones de una sola opción, con un campo libre al final cuando hace falta. */
+function escoger(caja, clave, opciones, libre) {
+  const marcar = () => {
+    for (const boton of caja.querySelectorAll("button")) boton.setAttribute("aria-pressed", boton.value === elegido[clave])
+    if (libre && opciones.some(([valor]) => valor === elegido[clave])) libre.value = ""
+  }
+  const botones = opciones.map(([valor, texto]) => {
+    const boton = Object.assign(nodo("button", "opcion", texto), { type: "button", value: valor })
+    boton.onclick = () => { elegido[clave] = valor; marcar(); if (clave === "tour") elegirTour() }
+    return boton
+  })
+  if (libre) libre.oninput = () => { elegido[clave] = libre.value || null; for (const boton of botones) boton.setAttribute("aria-pressed", "false") }
+  caja.replaceChildren(...botones, ...(libre ? [libre] : []))
+  marcar()
+}
+const dolares = (monto) => "$" + monto.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const numero = (nombre) => Number(campos[nombre].value.replace(/[$\s]/g, "").replace(",", ".")) || 0
+const cuantos = () => Math.min(60, Math.max(1, parseInt(campos.personas.value) || 1))
+function pintarTotal() {
+  const linea = (nombre, monto) => { const caja = nodo("div"); caja.append(nodo("dt", "", nombre), nodo("dd", "", dolares(monto))); return caja }
+  const [precio, deposito, personas] = [numero("precio"), numero("deposito"), cuantos()]
+  $("total").replaceChildren(...(deposito ? [linea("Depósito a la habitación", deposito * personas), linea("Saldo por persona", precio - deposito)] : []), linea("Total que se le paga a Epic", (precio - deposito) * personas))
+}
+/** Una fila por persona. La primera es el huésped, salvo que ya tenga otro nombre. */
+function pintarPasajeros() {
+  while (pasajeros.length < cuantos()) pasajeros.push({ nombre: "", pasaporte: "", edad: "" })
+  while (pasajeros.length > cuantos() && !pasajeros.at(-1).nombre && !pasajeros.at(-1).pasaporte) pasajeros.pop()
+  $("pasajeros").replaceChildren(...pasajeros.map((uno, i) => {
+    const fila = nodo("div", "pasajero")
+    const campo = (clave, texto, extra) => Object.assign(nodo("input"), { value: uno[clave] ?? "", placeholder: texto, ariaLabel: `${texto}, persona ${i + 1}`, autocomplete: "off", oninput: ({ target }) => { uno[clave] = target.value; if (clave === "nombre") uno.propio = true }, ...extra })
+    fila.append(campo("nombre", i ? `Nombre de la persona ${i + 1}` : "Nombre como en el pasaporte", { maxLength: 160 }), campo("pasaporte", "Número de pasaporte", { maxLength: 30 }), campo("edad", "Edad", { inputMode: "numeric", maxLength: 3 }))
+    if (uno.avisos?.length) fila.append(nodo("p", "", uno.avisos.join(" ")))
+    return fila
+  }))
+}
+function elegirTour() {
+  const tour = tours.find(({ id }) => id === elegido.tour)
+  campos.precio.value = tour.precio ? tour.precio.toFixed(2) : ""
+  campos.deposito.value = tour.deposito ? tour.deposito.toFixed(2) : ""
+  $("pasaportes").hidden = !tour.parque
+  pintarHoras()
+  pintarTotal()
+}
+function pintarHoras() {
+  const horas = tours.find(({ id }) => id === elegido.tour)?.horas ?? []
+  if (!horas.includes(elegido.hora)) elegido.hora = horas.length === 1 ? horas[0] : null
+  escoger($("horas"), "hora", horas.map((hora) => [hora, hora12(hora)]), Object.assign(nodo("input"), { type: "time", ariaLabel: "Otra hora" }))
+}
+function limpiar() {
+  Object.assign(elegido, { tour: null, fecha: null, hora: null })
+  for (const nombre of ["cliente", "habitacion", "telefono", "nota", "precio", "deposito"]) campos[nombre].value = ""
+  campos.personas.value = 2
+  pasajeros = []
+  $("pasaportes").hidden = $("leyendo").hidden = true
+  pintarPasajeros()
+  pintarTotal()
+  envio = crypto.randomUUID()
+  escoger($("tours"), "tour", tours.map(({ id, nombre }) => [id, nombre]))
+  escoger($("fechas"), "fecha", [[hoy, "Hoy"], [mover(hoy, 1), "Mañana"]], Object.assign(nodo("input"), { type: "date", min: hoy, ariaLabel: "Otra fecha" }))
+  $("horas").replaceChildren(nodo("p", "tenue", "Escoge primero el tour."))
+}
+
+const ESTADO = {
+  enviada: () => "Enviada. Epic todavía no la ha abierto.",
+  recibida: ({ por }) => `Recibida por ${por ?? "Epic"}`,
+  confirmada: () => "Confirmada",
+  cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
+}
+function ficha(reserva) {
+  const caja = nodo("article", reserva.id === ultima ? "nueva" : "")
+  caja.append(nodo("strong", "", `${hora12(reserva.hora)}, ${reserva.cliente}`),
+    nodo("span", "", `${reserva.tour ?? "Tour por confirmar"}, ${reserva.personas} ${reserva.personas === 1 ? "persona" : "personas"}`),
+    ...(reserva.saldo !== null ? [nodo("span", "", `Se le paga a Epic ${dolares(reserva.saldo)}`)] : []),
+    nodo("span", "tenue", [reserva.codigo, reserva.habitacion && `habitación ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.recepcionista && `la envió ${reserva.recepcionista}`].filter(Boolean).join(", ")),
+    nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
+  return caja
+}
+const buscar = Object.assign(nodo("input"), { type: "search", placeholder: "Buscar por huésped o código", ariaLabel: "Buscar una reserva", oninput: () => { buscado = buscar.value.toLowerCase(); pintarReservas() } })
+const cuales = nodo("div", "fila"), resultado = nodo("div", "lista")
+$("reservas").append(cuales, buscar, resultado)
+function pintarReservas() {
+  cuales.replaceChildren(...[["Próximas", false], ["Anteriores", true]].map(([texto, valor]) => {
+    const boton = Object.assign(nodo("button", "opcion", texto), { type: "button", onclick: () => { anteriores = valor; pintarReservas() } })
+    boton.setAttribute("aria-pressed", anteriores === valor)
+    return boton
+  }))
+  const visibles = reservas.filter(({ fecha, cliente, codigo }) => (buscado ? `${cliente} ${codigo}`.toLowerCase().includes(buscado) : fecha < hoy === anteriores))
+  if (!anteriores && !buscado) visibles.reverse()
+  const dias = [...new Set(visibles.map(({ fecha }) => fecha))]
+  resultado.replaceChildren(...dias.flatMap((dia) => [nodo("h2", "", larga(dia)), ...visibles.filter(({ fecha }) => fecha === dia).map(ficha)]))
+  if (!dias.length) resultado.append(nodo("p", "tenue", buscado ? "No hay reservas con ese nombre o código." : anteriores ? "Todavía no hay reservas anteriores." : "No hay reservas próximas. Envía la primera desde Nueva reserva."))
+}
+function mostrar(lista) {
+  formulario.hidden = lista
+  $("reservas").hidden = !lista
+  $("ir-nueva").setAttribute("aria-selected", !lista)
+  $("ir-lista").setAttribute("aria-selected", lista)
+  if (lista) pintarReservas()
+}
+$("ir-nueva").onclick = () => mostrar(false)
+$("ir-lista").onclick = () => { mostrar(true); refrescar() }
+const [menos, mas] = formulario.querySelectorAll(".pasos button")
+const sumar = (cuanto) => { campos.personas.value = Math.min(60, Math.max(1, (parseInt(campos.personas.value) || 0) + cuanto)); pintarPasajeros(); pintarTotal() }
+menos.onclick = () => sumar(-1)
+mas.onclick = () => sumar(1)
+
+campos.personas.onchange = () => sumar(0)
+campos.precio.oninput = campos.deposito.oninput = pintarTotal
+campos.cliente.onchange = () => { if (!pasajeros[0].propio && !pasajeros[0].pasaporte) { pasajeros[0].nombre = campos.cliente.value; pintarPasajeros() } }
+
+/** Achica la foto en el teléfono: basta para leerla y sube rápido. */
+async function achicar(archivo) {
+  const imagen = await createImageBitmap(archivo).catch(() => { throw new Error("No pude abrir la foto. Súbela como JPG o PNG.") })
+  const escala = Math.min(1, 1800 / Math.max(imagen.width, imagen.height))
+  const lienzo = Object.assign(document.createElement("canvas"), { width: Math.round(imagen.width * escala), height: Math.round(imagen.height * escala) })
+  lienzo.getContext("2d").drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+  return lienzo.toDataURL("image/jpeg", 0.88)
+}
+$("leer").onclick = () => $("fotos").click()
+$("fotos").onchange = async () => {
+  const fotos = [...$("fotos").files], fallas = [], enviarBoton = formulario.querySelector(".enviar")
+  $("fotos").value = ""
+  $("leyendo").hidden = false
+  $("leer").disabled = enviarBoton.disabled = true
+  for (const [i, foto] of fotos.entries()) {
+    $("leyendo").textContent = `Leyendo ${i + 1} de ${fotos.length}…`
+    try {
+      const { pasajero } = await pedir({ foto: await achicar(foto), fecha: elegido.fecha })
+      const edad = pasajero.nacimiento ? String(Math.floor((Date.parse(elegido.fecha ?? hoy) - Date.parse(pasajero.nacimiento)) / 31556952e3)) : ""
+      let lugar = pasajeros.findIndex(({ pasaporte }) => pasaporte && pasaporte === pasajero.pasaporte)
+      if (lugar < 0) lugar = pasajeros.findIndex(({ pasaporte }) => !pasaporte)
+      if (lugar < 0) { lugar = pasajeros.length; campos.personas.value = lugar + 1; pasajeros.push({}) }
+      pasajeros[lugar] = { ...pasajero, edad, propio: true }
+      pintarPasajeros()
+      pintarTotal()
+    } catch (error) {
+      fallas.push(`Foto ${i + 1}: ${error.message}`)
+    }
+  }
+  $("leyendo").textContent = fallas.join(" ") || "Listo. Compara cada dato con el pasaporte antes de enviar."
+  $("leer").disabled = enviarBoton.disabled = false
+}
+
+const avisar = (texto) => { $("aviso").textContent = texto; $("aviso").hidden = !texto }
+formulario.oninput = formulario.onclick = ({ target }) => { if (target.className !== "enviar") avisar("") }
+formulario.onsubmit = async (evento) => {
+  evento.preventDefault()
+  const boton = formulario.querySelector(".enviar")
+  boton.disabled = true
+  boton.textContent = "Enviando…"
+  avisar("")
+  try {
+    const datos = Object.fromEntries(["cliente", "personas", "habitacion", "telefono", "nota", "recepcionista", "precio", "deposito"].map((nombre) => [nombre, campos[nombre].value]))
+    ;({ reservas } = await pedir({ ...elegido, ...datos, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
+    try { localStorage.setItem("recepcionista", datos.recepcionista) } catch {}
+    ultima = "res_hotel_" + envio
+    limpiar()
+    anteriores = false
+    buscado = buscar.value = ""
+    mostrar(true)
+    resultado.querySelector(".nueva")?.scrollIntoView({ block: "center" })
+  } catch (error) {
+    avisar(error.message)
+  }
+  boton.disabled = false
+  boton.textContent = "Enviar reserva"
+}
+
+async function refrescar() {
+  const datos = await pedir().catch(() => null)
+  if (!datos) return
+  ;({ reservas, hoy } = datos)
+  if (!$("reservas").hidden) pintarReservas()
+}
+setInterval(() => document.visibilityState === "visible" && !$("reservas").hidden && refrescar(), 20000)
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && hoy && refrescar())
+
+pedir().then((datos) => {
+  ;({ tours, reservas, hoy } = datos)
+  $("hotel").textContent = datos.hotel
+  document.title = `${datos.hotel}, reservas Epic Adventures`
+  $("saludo").textContent = "Reservas con Epic Adventures"
+  try { campos.recepcionista.value = localStorage.getItem("recepcionista") ?? "" } catch {}
+  document.querySelector("nav").hidden = false
+  limpiar()
+  mostrar(false)
+}).catch((error) => { $("saludo").textContent = error.message })
+</script>
+</body>
+</html>

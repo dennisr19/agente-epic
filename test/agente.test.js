@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
+import { loNuevo, preguntar, redactar } from "../src/clientes.js"
 import { trabajar } from "../src/index.js"
 import { autorizarEnvios, marcarAbierto, verEnvios } from "../src/operacion.js"
 import { numeroWhatsApp, sinDocumentos } from "../src/texto.js"
@@ -9,18 +10,21 @@ import { momentoSalida } from "../src/tiempo.js"
 import { d1 } from "./d1.js"
 
 const ESQUEMA = `
-CREATE TABLE tours (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE tours (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1, price_cents INTEGER DEFAULT 6000);
 CREATE TABLE hotels (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
-CREATE TABLE drivers (id TEXT, name TEXT);
+CREATE TABLE drivers (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE agents (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE meal_options (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE guides (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, phone TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
   customer_name TEXT, people INTEGER, tour_id TEXT, hotel_id TEXT, pickup_point TEXT, driver_id TEXT,
-  guide_id TEXT, note TEXT, payment_pending INTEGER, status TEXT, UNIQUE (organization_id, code));
-INSERT INTO tours VALUES ('t1', 'o', 'Manuel Antonio', 1), ('t2', 'o', 'Rainmaker', 1);
+  guide_id TEXT, note TEXT, payment_pending INTEGER, status TEXT, net_rate_cents INTEGER DEFAULT 6000, deposit_cents INTEGER DEFAULT 0, ticket_count INTEGER DEFAULT 0, agent_id TEXT,
+  guide_paid_at INTEGER, agent_commission_paid_at INTEGER, updated_at INTEGER, UNIQUE (organization_id, code));
+INSERT INTO tours (id, organization_id, name, active) VALUES ('t1', 'o', 'Manuel Antonio', 1), ('t2', 'o', 'Rainmaker', 1);
 INSERT INTO hotels VALUES ('h1', 'o', 'Los Altos', 1);
-INSERT INTO drivers VALUES ('d1', 'Chofer');
+INSERT INTO drivers (id, name) VALUES ('d1', 'Chofer');
 INSERT INTO guides (id, name, phone) VALUES ('g1', 'Ana <Guía>', '8888-7777'), ('g2', 'Luis', NULL);
-INSERT INTO reservations VALUES
+INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, hotel_id, pickup_point, driver_id, guide_id, note, payment_pending, status) VALUES
   ('r1','o','T9','2027-01-11','07:30','Uno',2,'t1','h1',NULL,'d1','g1',NULL,1,'confirmed'),
   ('r2','o','T10','2027-01-11','13:00','Dos',3,'t2',NULL,'Muelle',NULL,'g1',NULL,1,'confirmed'),
   ('r3','o','T11','2027-01-11','09:00','Tres',1,'t1',NULL,NULL,NULL,'g2',NULL,1,'confirmed'),
@@ -45,14 +49,20 @@ const completa = {
   notas: null,
 }
 
-let base, env, correos, ia, enviados, fallar
+let base, env, correos, ia, enviados, fallar, contestados
 
 beforeEach(() => {
   base = new DatabaseSync(":memory:")
   base.exec(ESQUEMA)
   base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0002_panel.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0003_autorizar.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0005_mejoras.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0006_hoteles.sql", import.meta.url), "utf8"))
+  base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
+  base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {
+    PANEL: "https://epic.test/asistente",
     DB: d1(base),
     ORGANIZACION_ID: "o",
     MODELO_IA: "m",
@@ -70,14 +80,17 @@ beforeEach(() => {
   ia = {}
   enviados = { resend: [], meta: [], ia: 0 }
   fallar = new Set()
+  contestados = undefined
   globalThis.fetch = async (url, opciones = {}) => {
     const { hostname, pathname } = new URL(url)
     if (fallar.has(hostname)) return new Response("", { status: 500 })
     if (hostname === "oauth2.googleapis.com") return Response.json({ access_token: "t" })
     if (hostname === "gmail.googleapis.com") {
+      if (pathname.endsWith("/profile")) return Response.json({ emailAddress: "buzon@example.com" })
+      if (new URL(url).searchParams.get("q")?.startsWith("to:")) return Response.json({ messages: contestados })
       const id = pathname.split("/messages/")[1]
       if (!id) return Response.json({ messages: Object.keys(correos).map((clave) => ({ id: clave })) })
-      const { asunto = "New reservation request — Jane", de = "Web <no-reply@epicadventurescr.com>", auth = "", hora = "7:30 AM" } = correos[id]
+      const { asunto = "New reservation request — Jane", de = "Web <no-reply@epicadventurescr.com>", auth = "", hora = "7:30 AM", texto } = correos[id]
       return Response.json({
         internalDate: String(TARDE),
         payload: {
@@ -87,7 +100,7 @@ beforeEach(() => {
             { name: "From", value: de },
             { name: "Authentication-Results", value: auth },
           ],
-          parts: [{ mimeType: "text/html", body: { data: Buffer.from(`<table><tr><td>Name</td><td>${id}</td></tr><tr><td>Time</td><td>${hora}</td></tr></table>`).toString("base64url") } }],
+          parts: [{ mimeType: "text/html", body: { data: Buffer.from(texto ?? `<table><tr><td>Name</td><td>${id}</td></tr><tr><td>Time</td><td>${hora}</td></tr></table>`).toString("base64url") } }],
         },
       })
     }
@@ -309,7 +322,7 @@ test("reconoce los nombres de los tours del formulario en español", async () =>
 
 test("un equipo recibe un mensaje por persona y Pendiente cuenta como sin guía", async () => {
   base.exec(`INSERT INTO guides (id, name, phone) VALUES
-      ('g3', 'Jorge Conejo', '7777-6666'), ('g4', 'Ana & Conejo & Flaco', NULL), ('g5', 'Pendiente', NULL);
+      ('g3', 'Jorge Vega', '7777-6666'), ('g4', 'Ana & Vega & Flaco', NULL), ('g5', 'Pendiente', NULL);
     UPDATE guides SET name = 'Ana Mora' WHERE id = 'g1';
     UPDATE reservations SET guide_id = 'g4' WHERE id = 'r3';
     UPDATE reservations SET guide_id = 'g5' WHERE id = 'r1'`)
@@ -318,7 +331,7 @@ test("un equipo recibe un mensaje por persona y Pendiente cuenta como sin guía"
   const envios = base.prepare("SELECT guia_id, texto FROM agente_envios ORDER BY guia_id").all()
   assert.deepEqual(envios.map(({ guia_id }) => guia_id), ["g1", "g3"])
   assert.match(envios[0].texto, /Tres[^]*Dos/)
-  assert.match(envios[1].texto, /Hola Jorge Conejo\.[^]*Tres/)
+  assert.match(envios[1].texto, /Hola Jorge Vega\.[^]*Tres/)
   assert.match(enviados.resend[0].subject, /4 salidas, 2 sin guía/)
   assert.match(enviados.resend[0].html, /<h3>Flaco<\/h3><p>Sin número en Epic/)
 })
@@ -351,4 +364,92 @@ test("quita tarjetas y pasaportes, pero no teléfonos ni fechas", () => {
   const limpio = sinDocumentos("Card 4111 1111 1111 1111 exp 10/29 cvv 123. My passport is X1234567. Phone +1 555 010 2000, 2027-01-20 07:30")
   assert.doesNotMatch(limpio, /4111|10\/29|123\b|X1234567/)
   assert.match(limpio, /\+1 555 010 2000, 2027-01-20 07:30/)
+})
+
+const activar = () => base.prepare("INSERT INTO agente_ajustes VALUES ('preguntar_solo', 'si', 'dueno', ?)").run(TARDE - 1000)
+const salidas = (hora, veces) => {
+  for (let i = 0; i < veces; i++)
+    base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, status) VALUES (?, 'o', ?, '2026-02-01', ?, 'Antes', 2, 't1', 'confirmed')").run(`h${hora}${i}`, `H${hora}${i}`, hora)
+}
+
+test("sin permiso del dueño no le escribe a ningún cliente", async () => {
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  assert.deepEqual(enviados.resend.map(({ to }) => to), ["dueno@example.com"])
+  assert.match(enviados.resend[0].html, /\?control/)
+})
+
+test("con permiso pregunta lo que falta y la respuesta crea la reserva", async () => {
+  activar()
+  salidas("07:40", 6)
+  salidas("07:30", 3)
+  salidas("12:30", 3)
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  await trabajar(env, TARDE + 300_000)
+  const [pregunta, aviso] = enviados.resend
+  assert.equal(enviados.resend.length, 2)
+  assert.deepEqual([pregunta.to, pregunta.reply_to], ["jane@example.com", "buzon@example.com"])
+  assert.match(pregunta.html, /Hello Jane.*January 20, 2027, 2 people.*7:40 AM or 12:30 PM/s)
+  assert.match(aviso.html, /Ya le pregunté al cliente/)
+  const codigo = /\[(\w{8})\]/.exec(pregunta.subject)[1]
+  correos.q2 = { asunto: `Re: ${pregunta.subject}`, de: "Jane <Jane@example.com>", texto: "<p>7:40 AM please</p><p>On Sun, Jan 10, 2027 at 3:00 PM Epic Adventures &lt;no-reply@x.com&gt; wrote:</p><p>Hello Jane</p>" }
+  ia.q1 = { ...completa, hora: "07:40" }
+  await trabajar(env, TARDE + 600_000)
+  assert.deepEqual([correo("q1").estado, correo("q2").estado], ["reservado", "reservado"])
+  assert.equal(base.prepare("SELECT time FROM reservations WHERE id = 'res_agente_q2'").get().time, "07:40")
+  assert.equal(correo("q1").reserva_id, "res_agente_q2")
+  assert.ok(base.prepare("SELECT respondida_en FROM agente_preguntas WHERE codigo = ?").get(codigo).respondida_en)
+  assert.equal(enviados.resend.length, 2)
+})
+
+test("una respuesta desde otro correo no crea la reserva", async () => {
+  activar()
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  correos.q2 = { asunto: `Re: ${enviados.resend[0].subject}`, de: "x@evil.com", texto: "7:30 AM" }
+  await trabajar(env, TARDE + 600_000)
+  assert.match(correo("q2").motivo, /otro correo: x@evil\.com/)
+  assert.equal(correo("q1").estado, "revisar")
+})
+
+test("no pregunta si el equipo ya le escribió, ni a la misma persona sin límite", async () => {
+  activar()
+  contestados = [{ id: "z" }]
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  assert.deepEqual(enviados.resend.map(({ to }) => to), ["dueno@example.com"])
+  for (let i = 0; i < 3; i++) base.prepare("INSERT INTO agente_preguntas VALUES (?, ?, 'jane@example.com', 'x', ?, NULL)").run(`C${i}`, `c${i}`, TARDE - 1000)
+  assert.match(await preguntar(env, correo("q1"), "Hola", "es", "yo", TARDE), /ya se le escribió 3 veces/)
+})
+
+test("el correo al cliente no repite lo que alguien escribió en el formulario", async () => {
+  const datos = { ...completa, hora: null, cliente: "http://malo.com gana dinero" }
+  const { texto } = await redactar(env, { cuerpo: "From the Spanish site.", datos: JSON.stringify(datos) }, ["hora"], null)
+  assert.match(texto, /^Hola,/)
+  assert.doesNotMatch(texto, /malo/)
+})
+
+test("de una respuesta solo cuenta lo que escribió el cliente", () => {
+  for (const cita of ["On Mon, Dec 28, 2026 at 4:12 PM Epic <a@b.c>\nwrote:", "El lun, 28 dic 2026 a las 16:12, Epic (<a@b.c>) escribió:", "From: Epic\nSent: 4:12 PM", "Le lun. 28 déc. 2026 à 16:12, X <a@b.c> a écrit :", "> 7:30"])
+    assert.equal(loNuevo(`At 9:00 AM please\nWe are 2\n${cita}\nHello Jane`), "At 9:00 AM please\nWe are 2", cita)
+  assert.equal(loNuevo("On January 20 at 9:00 AM please"), "On January 20 at 9:00 AM please")
+})
+
+test("cada mañana avisa solo si hay algo nuevo por corregir, y el lunes cierra la semana", async () => {
+  base.exec("DELETE FROM agente_tareas")
+  base.exec("UPDATE reservations SET net_rate_cents = 0, date = '2027-01-30' WHERE id = 'r1'")
+  base.exec("DELETE FROM reservations WHERE id IN ('r2', 'r3', 'r4')")
+  const LUNES = Date.parse("2027-01-11T07:02:00-06:00")
+  await trabajar(env, LUNES - 600_000)
+  assert.equal(enviados.resend.length, 0)
+  await trabajar(env, LUNES)
+  await trabajar(env, LUNES + 300_000)
+  assert.deepEqual(enviados.resend.map(({ subject }) => subject), ["Por corregir en Epic: 1 reserva", "Cierre de la semana del 04/01/2027 al 10/01/2027"])
+  assert.match(enviados.resend[0].html, /T9.*No tiene tarifa/)
+  await trabajar(env, LUNES + 86_400_000)
+  assert.equal(enviados.resend.filter(({ subject }) => /corregir/.test(subject)).length, 1)
+  base.exec("UPDATE reservations SET time = NULL WHERE id = 'r1'")
+  await trabajar(env, LUNES + 2 * 86_400_000)
+  assert.equal(enviados.resend.filter(({ subject }) => /corregir/.test(subject)).length, 2)
 })

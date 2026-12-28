@@ -18,7 +18,7 @@ const COLUMNAS = {
   ),
 }
 
-const enMinutos = (hora) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5))
+export const enMinutos = (hora) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5))
 
 /** Otra salida del guía el mismo día, demasiado cerca para llegar. */
 export function chocaCon(filas, { id, date, time, tour_id }, guia) {
@@ -281,13 +281,23 @@ const permitida = (tabla, columna) => {
   return columna
 }
 
-async function comprobar(env, { tabla, id, antes, titulo }) {
-  const columnas = Object.keys(antes).map((columna) => permitida(tabla, columna))
-  const fila = await env.DB.prepare(`SELECT ${columnas.join(", ")} FROM ${tabla} WHERE id = ? AND organization_id = ?`)
-    .bind(id, env.ORGANIZACION_ID)
-    .first()
-  if (!fila || columnas.some((columna) => (fila[columna] ?? null) !== antes[columna]))
-    throw new Aviso(`Alguien cambió "${titulo}" mientras tanto. Pídemelo otra vez para ver los datos nuevos.`)
+/** Que nadie haya tocado esos registros desde que se propuso el cambio. Una consulta por tabla. */
+async function comprobar(env, operaciones) {
+  const cambios = operaciones.filter(({ tipo }) => tipo === "cambiar")
+  for (const tabla of new Set(cambios.map((cambio) => cambio.tabla))) {
+    const suyos = cambios.filter((cambio) => cambio.tabla === tabla)
+    const columnas = [...new Set(suyos.flatMap(({ antes }) => Object.keys(antes)))].map((columna) => permitida(tabla, columna))
+    const { results } = await env.DB.prepare(
+      `SELECT ${["id", ...columnas].join(", ")} FROM ${tabla} WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(env.ORGANIZACION_ID, JSON.stringify(suyos.map(({ id }) => id)))
+      .all()
+    for (const { id, antes, titulo } of suyos) {
+      const fila = results.find((una) => una.id === id)
+      if (!fila || Object.keys(antes).some((columna) => (fila[columna] ?? null) !== antes[columna]))
+        throw new Aviso(`Alguien cambió "${titulo}" mientras tanto. Pídemelo otra vez para ver los datos nuevos.`)
+    }
+  }
 }
 
 function escribir(env, { tipo, tabla, id, despues, antes }, ahora) {
@@ -325,7 +335,7 @@ export async function aprobar(env, { id, incluidos }, usuario, ahora) {
   const todas = JSON.parse(cambio.detalle)
   const operaciones = Array.isArray(incluidos) ? todas.filter((_, indice) => incluidos.includes(indice)) : todas
   if (!operaciones.length) throw new Aviso("No elegiste ningún cambio.")
-  for (const operacion of operaciones) if (operacion.tipo === "cambiar") await comprobar(env, operacion)
+  await comprobar(env, operaciones)
   const resumen =
     operaciones.length === 1 ? operaciones[0].titulo : `${operaciones.length} registros: ${operaciones[0].titulo} y otros`
   await env.DB.batch([
@@ -351,7 +361,7 @@ export async function deshacer(env, { id }, ahora) {
     if (operacion.tabla === "agente_pagos") return { ...operacion, tipo: "quitar" }
     return { ...operacion, tipo: "cambiar", antes: { active: 1 }, despues: { active: 0 } }
   })
-  for (const operacion of inversas) if (operacion.tipo === "cambiar") await comprobar(env, operacion)
+  await comprobar(env, inversas)
   await env.DB.batch([
     env.DB.prepare("UPDATE agente_cambios SET estado = 'deshecho', deshecho_en = ? WHERE id = ?").bind(ahora, cambio.id),
     ...inversas.map((operacion) =>

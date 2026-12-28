@@ -1,3 +1,4 @@
+import { atenderHotel } from "./hoteles.js"
 import { trabajar } from "./index.js"
 import { atender } from "./panel/api.js"
 
@@ -53,6 +54,14 @@ export const conAgente = (epic, panel) => ({
     const tipo = { "/api/agente/panel.css": "css", "/api/agente/panel.js": "javascript" }[pathname]
     if (tipo)
       return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
+    if (/^\/h\/[^/]+\/\w+$/.test(pathname))
+      return new Response(panel.hotel, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": "same-origin",
+          "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
+        },
+      })
+    if (pathname.startsWith("/api/hotel/")) return atenderHotel(ajustes(env), peticion)
     if (pathname.startsWith("/api/agente/")) return atender(epic, ajustes(env), peticion, env, ctx)
     const respuesta = await epic.fetch(peticion, env, ctx)
     const esPagina = respuesta.headers.get("content-type")?.startsWith("text/html") && !pathname.startsWith("/sign-in")

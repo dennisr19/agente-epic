@@ -9,6 +9,10 @@ Programa que corre solo en Cloudflare cada 5 minutos y trabaja sobre la misma ba
 - **Dueño.** A la hora de `HORA_GUIAS` (Costa Rica) recibe un correo con quién lleva qué, las salidas sin guía y el enlace para autorizar. Mientras WhatsApp no esté conectado, el panel le abre cada mensaje listo para enviar.
 
 - **Entradas.** Lee las fotos de los pasaportes, comprueba sus dígitos y guarda los pasajeros en la reserva. No guarda la foto. La compra la hace una persona en SINAC.
+- **Hoteles.** Cada hotel tiene un enlace propio (`/h/…`) donde el recepcionista envía reservas con precio, depósito y pasaportes, y ve todas las de su hotel. Entran de una vez en Epic y el dueño recibe un correo por cada una. El código del enlace es la única llave: se crea y se apaga en la pestaña Hoteles.
+- **Reparto.** Propone un guía para cada salida próxima que no tiene, según quién lleva cada tour y sin choques. Nada se guarda sin aprobarlo.
+- **Solicitudes incompletas.** Le pregunta al cliente lo que falta y crea la reserva cuando responde. Solo cuando alguien toca el botón, o sola si el dueño lo permite en la pestaña Control.
+- **Control.** Cada mañana avisa si hay reservas con errores nuevos, y los lunes manda las cuentas de la semana.
 
 No comprueba cupos.
 

@@ -2,6 +2,7 @@
 import epic from "./worker.js"
 import { conAgente } from "./epic.js"
 import css from "texto:../web/panel.css"
+import hotel from "texto:../web/hotel.html"
 import javascript from "texto:../web/panel.js"
 
-export default conAgente(epic, { css, javascript })
+export default conAgente(epic, { css, javascript, hotel })

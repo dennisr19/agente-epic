@@ -53,7 +53,7 @@
   const IDEAS = [
     ["Consultar", ["¿Qué reservas hay para mañana?", "¿Qué salidas no tienen guía esta semana?"]],
     ["Cambiar datos", ["Pasa la reserva T… para el viernes a las 7:30", "Agrega un guía nuevo: "]],
-    ["Cuentas en dólares", ["¿Cuánto se le debe a cada guía?", "¿Cuánta comisión se debe este mes?"]],
+    ["Cuentas en dólares", ["¿Cuánto se le debe a cada guía?", "¿Cuánto ganamos la semana pasada?"]],
     ["Reservas nuevas", ["Crea una reserva: ", "Pega aquí el mensaje de un hotel o cliente: "]],
   ]
   const conversacion = []
@@ -227,7 +227,8 @@
 
   async function cargarHoy() {
     try {
-      const { datos, porAutorizar } = await pedir("hoy")
+      const { datos, porAutorizar, hoteles } = await pedir("hoy")
+      pestanas.hoteles.replaceChildren(vistas.hoteles[0], ...(hoteles ? [h("b", {}, String(hoteles))] : []))
       pestanas.operacion.replaceChildren(vistas.operacion[0], ...(porAutorizar ? [h("b", {}, "Por autorizar")] : []))
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("dl", { className: "ea-lista" }, datos.map(([nombre, valor]) => h("div", {}, h("dt", {}, nombre), h("dd", {}, valor)))))
     } catch (error) {
@@ -384,13 +385,89 @@
     })
     contar()
     hoja.replaceChildren(
-      encabezado(reservas.length > 0 && h("div", { className: "ea-fecha ea-acciones" }, estado, guardar, autorizar)),
+      encabezado(h("div", { className: "ea-fecha ea-acciones" }, estado, boton("Repartir guías", abrirReparto), reservas.length > 0 && [guardar, autorizar])),
       h("div", { className: "ea-barra" }, h("h2", { style: "font-size:18px;font-weight:700" }, `Operación del ${fechaLarga(fecha)}`), faltan),
       ...(reservas.length ? [autorizacion] : []),
       reservas.length ? h("div", { className: "ea-tarjeta" }, salidas) : h("p", { className: "ea-tarjeta ea-vacio" }, "No hay salidas ese día."),
       mensajesGuias,
     )
     if (reservas.length) cargarEnvios()
+  }
+
+  /** Todas las salidas próximas sin guía, con uno propuesto para cada una. */
+  async function abrirReparto() {
+    mostrar("operacion")
+    const turno = ++pedido
+    const volver = boton("Volver al día", () => abrirOperacion())
+    hoja.replaceChildren(h("div", { className: "ea-barra" }, volver), h("p", { className: "ea-vacio ea-pensando" }, "Buscando un guía para cada salida…"))
+    let datos
+    try {
+      datos = await pedir("reparto")
+    } catch (error) {
+      if (turno === pedido) hoja.replaceChildren(h("div", { className: "ea-barra" }, volver, boton("Reintentar", abrirReparto)), h("p", { className: "ea-vacio ea-falla" }, error.message))
+      return
+    }
+    if (turno !== pedido) return
+    const estado = h("span", { role: "status", className: "ea-tenue" })
+    const lista = h("div", { className: "ea-dias" })
+    const marcadas = new Map()
+    let visibles = []
+    const contar = () => {
+      const cantidad = visibles.filter((salida) => salida.guia && marcadas.get(salida).checked).length
+      guardar.disabled = !cantidad
+      guardar.textContent = cantidad ? `Asignar ${cuenta(cantidad, "salida", "salidas")}` : "Asignar"
+    }
+    const guardar = boton("Asignar", async () => {
+      const asignaciones = visibles.filter((salida) => salida.guia && marcadas.get(salida).checked)
+        .flatMap(({ guia, reservas }) => reservas.map((reserva) => ({ id: reserva.id, guia, antes: reserva.guia })))
+      guardar.disabled = true
+      estado.className = "ea-tenue"
+      estado.textContent = "Guardando…"
+      try {
+        for (let i = 0; i < asignaciones.length; i += 40) {
+          const respuesta = await pedir("reparto", { asignaciones: asignaciones.slice(i, i + 40) })
+          if (respuesta.aviso) throw new Error(respuesta.aviso)
+        }
+        await abrirReparto()
+        hoja.prepend(h("p", { role: "status" }, `Listo, asigné guía a ${cuenta(asignaciones.length, "reserva", "reservas")}. Puedes deshacerlo en Cambios guardados.`))
+        cargarHoy()
+      } catch (error) {
+        estado.className = "ea-falla"
+        estado.textContent = error.message
+        contar()
+      }
+    }, "ea-fuerte")
+    const periodo = h("select", { "aria-label": "Período", onchange: () => pintarDias() },
+      [["7", "Próximos 7 días"], ["30", "Próximos 30 días"], ["", "Todas las próximas"]].map(([value, texto]) => h("option", { value, selected: value === "30" }, texto)))
+    const filaReparto = (salida) => {
+      const marca = h("input", { type: "checkbox", checked: Boolean(salida.guia), disabled: !salida.guia, "aria-label": `Asignar guía a ${salida.tour} de las ${salida.hora}`, onchange: () => contar() })
+      marcadas.set(salida, marca)
+      const motivo = h("span", {}, salida.motivo ?? "Nadie libre ha llevado este tour en seis meses. Elige uno.")
+      return h("article", { className: "ea-salida" },
+        h("label", { className: "ea-hora" }, marca, salida.hora ?? "Sin hora"),
+        h("div", {}, h("h3", {}, salida.tour), h("p", { className: "ea-tenue" }, `${cuenta(salida.personas, "pasajero", "pasajeros")}. ${salida.reservas.map(({ cliente, codigo }) => `${cliente} (${codigo})`).join(", ")}`)),
+        h("label", { className: `ea-campo ${salida.guia ? "ea-propuesto" : ""}` }, elegir(`Guía para ${salida.tour} de las ${salida.hora}`, datos.guias, salida.guia, (evento) => {
+          salida.guia = evento.target.value
+          marca.checked = Boolean(salida.guia)
+          marca.disabled = !salida.guia
+          motivo.textContent = "Elegido por ti. Revisa que esté libre."
+          contar()
+        }, "Sin guía"), motivo))
+    }
+    function pintarDias() {
+      const limite = periodo.value ? mover(datos.hoy, Number(periodo.value)) : "9999"
+      const dias = datos.dias.filter(({ fecha }) => fecha <= limite)
+      visibles = dias.flatMap(({ salidas }) => salidas)
+      lista.replaceChildren(...(dias.length ? dias.map(({ fecha, salidas }) =>
+        h("section", { className: "ea-dia" }, h("h2", {}, fechaLarga(fecha)), h("div", { className: "ea-tarjeta" }, salidas.map(filaReparto)))) : [h("p", { className: "ea-tarjeta ea-vacio" }, "Todas las salidas de esos días tienen guía.")]))
+      contar()
+    }
+    hoja.replaceChildren(
+      h("div", { className: "ea-barra" }, h("div", { className: "ea-fecha" }, volver, periodo), h("div", { className: "ea-fecha ea-acciones" }, estado, guardar)),
+      h("h2", { style: "font-size:18px;font-weight:700" }, "Salidas sin guía"),
+      h("p", { className: "ea-tenue" }, "Propongo a quien ya llevó cada tour, sin juntar dos salidas a menos de tres horas. Desmarca lo que no quieras y asigna el resto de una vez."),
+      lista)
+    pintarDias()
   }
 
   const SITUACION = {
@@ -564,6 +641,109 @@
     return nodo
   }
 
+  // ------------------------------------------------------------- Control
+
+  const vistaControl = h("div", { className: "ea-hoja" })
+  const seccion = (titulo, explica, ...resto) => h("section", { className: "ea-tarjeta ea-seccion" }, h("header", {}, h("h2", {}, titulo), explica && h("p", { className: "ea-tenue" }, explica)), ...resto)
+  const alChat = (texto) => { mostrar("chat"); preparar(texto) }
+
+  /** Envía algo y vuelve a pintar la vista con lo que responde; si falla, lo dice junto al botón. */
+  const accion = (texto, ruta, datos, pintarVista, clase = "") => {
+    const falla = h("span", { role: "status", className: "ea-falla" })
+    const control = boton(texto, async () => {
+      const cuerpo = datos()
+      if (!cuerpo) return
+      control.disabled = true
+      falla.textContent = ""
+      try {
+        const respuesta = await pedir(ruta, cuerpo)
+        if (respuesta.aviso) throw new Error(respuesta.aviso)
+        pintarVista(respuesta)
+        cargarHoy()
+      } catch (error) {
+        falla.textContent = error.message
+        control.disabled = false
+      }
+    }, clase)
+    return [control, falla]
+  }
+
+  function filaSolicitud(una) {
+    const texto = una.pregunta && h("textarea", { rows: 9, "aria-label": `Correo para ${una.cliente}` })
+    if (texto) texto.value = una.pregunta
+    const situacion = una.respondida ? "Ya respondió" : una.preguntada ? `Se le preguntó el ${momento(una.preguntada)}` : una.motivo
+    return h("details", { className: "ea-envio" },
+      h("summary", {}, h("span", {}, h("strong", {}, una.cliente), h("span", { className: "ea-tenue" }, ` ${[una.tours.join(", "), una.fecha && fechaLarga(una.fecha), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")}`)), h("span", { className: "ea-tenue" }, situacion)),
+      una.preguntada && una.motivo && h("p", {}, una.motivo),
+      texto && h("div", { className: "ea-redaccion" }, h("p", { className: "ea-tenue" }, `Este correo le llega a ${una.correo}. Puedes cambiarlo. Si responde con lo que falta, la reserva se crea sola.`), texto),
+      h("div", { className: "ea-pie" },
+        texto && accion("Preguntar al cliente", "preguntar", () => ({ id: una.id, texto: texto.value }), pintarControl, "ea-fuerte"),
+        boton("Pasar al chat", () => alChat(una.texto)),
+        accion("Ya está atendida", "descartar", () => ({ id: una.id }), pintarControl)))
+  }
+
+  function pintarControl({ problemas, solicitudes, semana, solo, dueno }) {
+    vistaControl.replaceChildren(
+      seccion("Reservas por corregir", problemas.length ? "Toca Corregir y el chat abre con la frase lista." : "Todo está en orden en las reservas próximas.",
+        problemas.map((uno) => h("div", { className: "ea-linea" },
+          h("div", {}, h("strong", {}, `${uno.codigo}, ${uno.cliente}`), h("p", { className: "ea-tenue" }, `${uno.tour}, ${fechaLarga(uno.fecha)}${uno.hora ? `, ${uno.hora}` : ""}`), h("p", {}, uno.texto)),
+          boton("Corregir", () => alChat(uno.pedir), "ea-chico")))),
+      seccion("Solicitudes de la página sin registrar", solicitudes.length ? "Les falta un dato o necesitan que alguien decida." : "No hay solicitudes esperando.",
+        solicitudes.map(filaSolicitud),
+        h("div", { className: "ea-linea" },
+          h("p", {}, solo ? "El agente le pregunta solo a cada cliente nuevo cuando falta un dato." : "El agente espera a que toques Preguntar al cliente."),
+          dueno && h("span", {}, accion(solo ? "Dejar de preguntar solo" : "Que pregunte solo", "ajuste", () => ({ solo: !solo }), pintarControl)))),
+      seccion("Cierre de la semana pasada", null, h("div", { className: "ea-suyo ea-cierre" }, bloque(semana))),
+    )
+  }
+  const abrirVista = async (vista, ruta, pintarVista) => {
+    if (!vista.children.length) vista.replaceChildren(h("p", { className: "ea-vacio ea-pensando" }, "Cargando…"))
+    try {
+      pintarVista(await pedir(ruta))
+    } catch (error) {
+      vista.replaceChildren(h("p", { className: "ea-vacio ea-falla" }, error.message))
+    }
+  }
+
+  // ------------------------------------------------------------- Hoteles
+
+  const vistaHoteles = h("div", { className: "ea-hoja" })
+  const RECIBO = { enviada: "Nueva", recibida: "Recibida", cancelada: "Cancelada" }
+  const enlaceDe = ({ codigo, hotel }) => `${location.origin}/h/${hotel.normalize("NFD").replace(/[^a-z0-9]+/gi, (signos) => (/^[\u0300-\u036f]+$/.test(signos) ? "" : "-")).replace(/^-|-$/g, "").toLowerCase() || "hotel"}/${codigo}`
+
+  function filaPedido(uno) {
+    const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
+    const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Cancelar la reserva y avisar", "recibida", () => ({ reserva: uno.id, motivo: motivo.value }), pintarHoteles))
+    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" },
+      h("div", {}, h("strong", {}, `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
+        h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
+        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `habitación ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
+      uno.estado === "enviada"
+        ? h("span", { className: "ea-opciones" }, accion("Recibida", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
+        : h("span", { className: "ea-tenue" }, RECIBO[uno.estado])), rechazo)
+  }
+
+  function pintarHoteles({ pedidos, enlaces, hoteles, agentes, dueno }) {
+    const agente = elegir("Quién gana la comisión", agentes, "", () => {}, "Sin comisión")
+    const hotel = elegir("Hotel", hoteles, "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
+    vistaHoteles.replaceChildren(
+      seccion("Reservas enviadas por los hoteles", pedidos.length ? "Ya están en Epic. Al tocar Recibida, el recepcionista lo ve en su enlace." : "Cuando un hotel envíe una reserva, aparece aquí y te llega un correo.", pedidos.map(filaPedido)),
+      seccion("Enlace de cada hotel", "Quien tenga el enlace puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
+        dueno && h("div", { className: "ea-pie" }, hotel, agente, accion("Crear enlace", "enlace", () => ({ hotel: hotel.value, agente: agente.value }), pintarHoteles, "ea-fuerte")),
+        enlaces.map((uno) => {
+          const url = enlaceDe(uno)
+          return h("div", { className: "ea-linea" },
+            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}`)),
+            h("span", { className: "ea-opciones" },
+              uno.activo ? [
+                boton(navigator.share ? "Compartir" : "Copiar enlace", (evento) => (navigator.share ? navigator.share({ title: `Reservas Epic, ${uno.hotel}`, url }).catch(() => {}) : copiar(url, evento.currentTarget)), "ea-chico"),
+                h("a", { className: "ea-boton ea-chico", href: url, target: "_blank", rel: "noreferrer" }, "Abrir"),
+              ] : h("span", { className: "ea-tenue" }, "Apagado"),
+              dueno && accion(uno.activo ? "Apagar" : "Encender", "enlace", () => ({ codigo: uno.codigo, activo: !uno.activo }), pintarHoteles, "ea-chico")))
+        })),
+    )
+  }
+
   // ------------------------------------------------------------- Cambios
 
   const historia = h("div", { className: "ea-hoja" })
@@ -585,15 +765,18 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], entradas: ["Entradas", vistaEntradas], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
   function mostrar(clave) {
     for (const [otra, pestana] of Object.entries(pestanas)) pestana.setAttribute("aria-selected", String(otra === clave))
+    pestanas[clave].scrollIntoView({ block: "nearest", inline: "nearest" })
     cuerpo.replaceChildren(vistas[clave][1])
     if (clave === "cambios") cargarHistoria()
     if (clave === "entradas") cargarEntradas()
+    if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
+    if (clave === "hoteles") abrirVista(vistaHoteles, "hoteles", pintarHoteles)
   }
 
   const enlaces = h("nav", { className: "ea-enlaces", "aria-label": "Secciones del agente" })
@@ -624,10 +807,12 @@
     seccion.parentElement.append(raiz)
     cargarHoy()
     cargarCorreos()
-    // El correo de la noche trae aquí directo.
-    const dia = new URLSearchParams(location.search).get("operacion")
-    if (dia) abrirOperacion(dia)
-    else if (new URLSearchParams(location.search).has("entradas")) mostrar("entradas")
+    // Los correos del agente traen aquí directo.
+    const enlace = new URLSearchParams(location.search)
+    const vista = ["hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
+    if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
+    else if (enlace.has("reparto")) abrirReparto()
+    else if (vista) mostrar(vista)
   }
   new MutationObserver(montar).observe(document.body, { childList: true, subtree: true })
   const intento = setInterval(() => (montar(), raiz.isConnected && clearInterval(intento)), 150)

@@ -15,13 +15,12 @@ const PEDIDO_FOTO = [
 const ILEGIBLE = "No pude leer ese pasaporte. Toma la foto de frente, sin brillo y con las dos líneas de abajo completas."
 
 /** Los tours que entran al Parque Nacional Manuel Antonio. */
-const entraAlParque = (tour) => /manuel antonio/.test(simplificar(tour ?? "")) && !/transfer|nocturn|manglar/.test(simplificar(tour))
+export const entraAlParque = (tour) => /manuel antonio/.test(simplificar(tour ?? "")) && !/transfer|nocturn|manglar/.test(simplificar(tour))
 
-/** Lee la foto y la olvida: ni la foto ni lo leído se guardan aquí. */
-export async function leerPasaporte(env, { imagen, reserva }, ahora) {
+/** Lee la foto y la olvida: ni la foto ni lo leído se guardan aquí. `dia` es el de la visita. */
+export async function leerFoto(env, imagen, dia, ahora) {
   if (typeof imagen !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imagen) || imagen.length > 6_000_000)
     throw new Aviso("Sube una foto del pasaporte.")
-  const fila = await buscarFila(env, reserva)
   let respuesta
   try {
     respuesta = await env.AI.run(MODELO_FOTO, {
@@ -41,10 +40,14 @@ export async function leerPasaporte(env, { imagen, reserva }, ahora) {
       throw new Aviso(ILEGIBLE)
     }
   }
-  const entrada = reunirPasaporte(leido ?? {}, enCostaRica(ahora).fecha, fila.date)
+  const entrada = reunirPasaporte(leido ?? {}, enCostaRica(ahora).fecha, dia)
   if (!entrada.nombre && !entrada.pasaporte) throw new Aviso(ILEGIBLE)
-  return { entrada: { ...entrada, tipo: tipoPorEdad(entrada.nacimiento, fila.date) } }
+  return { ...entrada, tipo: tipoPorEdad(entrada.nacimiento, dia) }
 }
+
+export const leerPasaporte = async (env, { imagen, reserva }, ahora) => ({
+  entrada: await leerFoto(env, imagen, (await buscarFila(env, reserva)).date, ahora),
+})
 
 /** SINAC cobra tarifa de niño hasta los 12 años; se puede cambiar en la pantalla. */
 const tipoPorEdad = (nacimiento, dia) => (nacimiento && `${Number(nacimiento.slice(0, 4)) + 13}${nacimiento.slice(4)}` > dia ? "niño" : "adulto")
@@ -87,7 +90,7 @@ export async function verEntradas(env, catalogos, ahora) {
   }
 }
 
-function validarEntradas(entradas) {
+export function validarEntradas(entradas) {
   if (!Array.isArray(entradas) || entradas.length > 60) throw new Aviso("Revisa la lista de pasajeros.")
   const lista = entradas.map((entrada, i) => {
     const nombre = String(entrada?.nombre ?? "").replace(/\s+/g, " ").trim()
@@ -106,6 +109,14 @@ function validarEntradas(entradas) {
   return lista
 }
 
+export const anotarEntradas = (env, reserva, lista) =>
+  lista.flatMap(({ nombre, pasaporte, tipo, nacionalidad, nacimiento }) => [
+    env.DB.prepare("INSERT INTO reservation_tickets (id, reservation_id, passport, name, kind) VALUES (?, ?, ?, ?, ?)")
+      .bind(`tkt_${crypto.randomUUID()}`, reserva, pasaporte, nombre, tipo),
+    env.DB.prepare("INSERT INTO agente_entradas (reserva_id, pasaporte, nacionalidad, nacimiento) VALUES (?, ?, ?, ?)")
+      .bind(reserva, pasaporte, nacionalidad, nacimiento),
+  ])
+
 /** Guarda los pasajeros donde Epic ya los tiene, para que también salgan en la reserva. */
 export async function guardarEntradas(env, catalogos, { reserva, version, entradas }, ahora) {
   const fila = await buscarFila(env, reserva)
@@ -115,12 +126,7 @@ export async function guardarEntradas(env, catalogos, { reserva, version, entrad
     env.DB.prepare("DELETE FROM reservation_tickets WHERE reservation_id = ?").bind(fila.id),
     env.DB.prepare("DELETE FROM agente_entradas WHERE reserva_id = ?").bind(fila.id),
     env.DB.prepare("UPDATE reservations SET ticket_count = ?, updated_at = ? WHERE id = ?").bind(lista.length, ahora, fila.id),
-    ...lista.flatMap(({ nombre, pasaporte, tipo, nacionalidad, nacimiento }) => [
-      env.DB.prepare("INSERT INTO reservation_tickets (id, reservation_id, passport, name, kind) VALUES (?, ?, ?, ?, ?)")
-        .bind(`tkt_${crypto.randomUUID()}`, fila.id, pasaporte, nombre, tipo),
-      env.DB.prepare("INSERT INTO agente_entradas (reserva_id, pasaporte, nacionalidad, nacimiento) VALUES (?, ?, ?, ?)")
-        .bind(fila.id, pasaporte, nacionalidad, nacimiento),
-    ]),
+    ...anotarEntradas(env, fila.id, lista),
   ])
   return verEntradas(env, catalogos, ahora)
 }

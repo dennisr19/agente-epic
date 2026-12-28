@@ -1,3 +1,4 @@
+import { loNuevo, solicitudDe } from "./clientes.js"
 import { leerReserva } from "./ia.js"
 import { refrescar } from "./refrescar.js"
 import { simplificar } from "./texto.js"
@@ -113,13 +114,20 @@ async function motivoDeRevision(env, correo, datos, tour, ahora) {
   return null
 }
 
+/** Una respuesta que no se puede unir sola con su solicitud. */
+function motivoDeRespuesta(correo, solicitud) {
+  if (correo.remitente !== solicitud.destino) return `Respondieron la pregunta del agente desde otro correo: ${correo.remitente || "remitente sin verificar"}.`
+  if (solicitud.estado !== "revisar") return "El cliente volvió a escribir sobre una solicitud que ya se atendió."
+  return null
+}
+
 const cerrar = (env, id, estado, motivo, datos, reserva, ahora) =>
   env.DB.prepare(
     `UPDATE agente_correos SET estado = ?, motivo = ?, datos = ?, reserva_id = ?, procesado_en = ?
      WHERE id = ? AND estado = 'pendiente'`,
   ).bind(estado, motivo, JSON.stringify(datos), reserva, ahora, id)
 
-function crear(env, correo, datos, tour, hotel, ahora) {
+function crear(env, correo, datos, tour, hotel, ahora, solicitud) {
   const id = `res_agente_${correo.id}`
   const nota = [
     "Reserva creada por el agente desde un correo.",
@@ -148,6 +156,9 @@ function crear(env, correo, datos, tour, hotel, ahora) {
       nota.filter(Boolean).join(" "),
     ),
     cerrar(env, correo.id, "reservado", null, datos, id, ahora),
+    ...(solicitud
+      ? [env.DB.prepare("UPDATE agente_correos SET estado = 'reservado', motivo = NULL, reserva_id = ? WHERE id = ? AND estado = 'revisar'").bind(id, solicitud.id)]
+      : []),
   ])
 }
 
@@ -163,11 +174,25 @@ export async function procesarCorreos(env, ahora) {
       .bind(env.ORGANIZACION_ID)
       .all()
   const [tours, hoteles] = await Promise.all([catalogo("tours"), catalogo("hotels")])
-  for (const correo of correos) {
-    // Las respuestas de una conversación ya empezada no son solicitudes nuevas.
+  for (let correo of correos) {
+    let solicitud = null
+    // Las respuestas de una conversación ya empezada no son solicitudes nuevas, salvo las que preguntó el agente.
     if (!/^\s*new reservation/i.test(correo.asunto)) {
-      await cerrar(env, correo.id, "descartado", "Es una respuesta o un reenvío.", null, null, ahora).run()
-      continue
+      solicitud = await solicitudDe(env, correo)
+      const problema = solicitud && motivoDeRespuesta(correo, solicitud)
+      if (!solicitud || problema) {
+        const previos = solicitud && JSON.parse(solicitud.datos)
+        await cerrar(env, correo.id, problema ? "revisar" : "descartado", problema ?? "Es una respuesta o un reenvío.", previos, null, ahora).run()
+        continue
+      }
+      await env.DB.prepare("UPDATE agente_preguntas SET respondida_en = ? WHERE codigo = ?").bind(ahora, solicitud.codigo).run()
+      // La solicitud y su respuesta se leen juntas, como un solo correo de la página.
+      correo = {
+        ...correo,
+        remitente: solicitud.remitente,
+        asunto: solicitud.asunto,
+        cuerpo: `${solicitud.cuerpo}\n\nLater reply from the same customer, which completes the request:\n${loNuevo(correo.cuerpo)}`,
+      }
     }
     const datos = await leerReserva(env, correo)
     if (datos?.tipo === "publicidad") {
@@ -179,10 +204,11 @@ export async function procesarCorreos(env, ahora) {
       continue
     }
     const tour = buscar(tours.results, datos?.tours[0])
+    if (datos) datos.tour_id = tour?.id ?? null
     const motivo = await motivoDeRevision(env, correo, datos, tour, ahora)
     if (motivo) await cerrar(env, correo.id, "revisar", motivo, datos, null, ahora).run()
     else {
-      await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora)
+      await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora, solicitud)
       await refrescar(env)
     }
   }

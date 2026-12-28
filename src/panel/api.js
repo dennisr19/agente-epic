@@ -1,10 +1,13 @@
 import { enCostaRica, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
-import { completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
-import { autorizarOperacion, esDueno, guardarOperacion, verOperacion } from "./operacion.js"
+import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
+import { administrarEnlace, ajustar, descartar, escribirCliente, responderPedido, verControl, verHoteles } from "./control.js"
+import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
+import { pedidosNuevos } from "../hoteles.js"
+import { semanaPasada } from "../manana.js"
 import { marcarAbierto, verEnvios } from "../operacion.js"
 import { planear } from "./plan.js"
 import { buscarReservas, leerReservas, tablaReservas } from "./reservas.js"
@@ -66,6 +69,8 @@ export async function ejecutar(env, catalogos, plan, usuario, ahora) {
       return ranking(env, catalogos, plan, ahora)
     case "deuda":
       return cuentas(env, catalogos, { persona: plan.nombre, tipo: plan.catalogo, desde: plan.desde, hasta: plan.hasta }, ahora)
+    case "cierre":
+      return cierre(env, catalogos, plan.desde && plan.hasta ? { desde: plan.desde, hasta: plan.hasta } : semanaPasada(ahora))
     case "operacion":
       return { operacion: plan.desde ?? sumarDias(enCostaRica(ahora).fecha, 1), texto: "Aquí está la operación con un guía propuesto para cada salida. Revísala y guárdala." }
     default:
@@ -131,6 +136,23 @@ const rutas = {
     ...(await verEnvios(env, String(url.searchParams.get("fecha")))),
     dueno: esDueno(env, usuario),
   }),
+  "GET reparto": ({ env, catalogos, ahora }) => verReparto(env, catalogos, ahora),
+  async "POST reparto"({ env, catalogos, usuario, ahora, cuerpo }) {
+    const respuesta = await guardarReparto(env, catalogos, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  "GET control": ({ env, catalogos, usuario, ahora }) => verControl(env, catalogos, usuario, ahora),
+  "POST preguntar": ({ env, catalogos, usuario, ahora, cuerpo }) => escribirCliente(env, catalogos, cuerpo, usuario, ahora),
+  "POST descartar": ({ env, catalogos, usuario, ahora, cuerpo }) => descartar(env, catalogos, cuerpo, usuario, ahora),
+  "POST ajuste": ({ env, catalogos, usuario, ahora, cuerpo }) => ajustar(env, catalogos, cuerpo, usuario, ahora),
+  "GET hoteles": ({ env, catalogos, usuario }) => verHoteles(env, catalogos, usuario),
+  "POST enlace": ({ env, catalogos, usuario, ahora, cuerpo }) => administrarEnlace(env, catalogos, cuerpo, usuario, ahora),
+  async "POST recibida"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
+    const respuesta = await responderPedido(env, catalogos, cuerpo, usuario, nombre, ahora)
+    await refrescar(env)
+    return respuesta
+  },
   "GET entradas": ({ env, catalogos, ahora }) => verEntradas(env, catalogos, ahora),
   "POST pasaporte": ({ env, ahora, cuerpo }) => leerPasaporte(env, cuerpo, ahora),
   async "POST entradas"({ env, catalogos, ahora, cuerpo }) {
@@ -142,13 +164,14 @@ const rutas = {
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {
     const manana = sumarDias(enCostaRica(ahora).fecha, 1)
-    const [hoy, filas, { autorizada, envios }] = await Promise.all([
+    const [hoy, filas, { autorizada, envios }, hoteles] = await Promise.all([
       resumen(env, catalogos, {}, ahora),
       leerReservas(env, manana, manana),
       verEnvios(env, manana),
+      pedidosNuevos(env),
     ])
     const salen = filas.some(({ status }) => status === "confirmed")
-    return { ...hoy, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }
+    return { ...hoy, hoteles, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }
   },
   async "GET correos"({ env }) {
     const { results } = await env.DB.prepare(
@@ -179,7 +202,7 @@ export async function atender(epic, env, peticion, entorno, ctx) {
   try {
     const cuerpo = peticion.method === "POST" ? await peticion.json() : null
     const catalogos = await cargarCatalogos(env)
-    return json(await ruta({ env, catalogos, usuario: usuario.email, ahora: Date.now(), cuerpo, url }))
+    return json(await ruta({ env, catalogos, usuario: usuario.email, nombre: usuario.name?.trim().split(/\s+/)[0] || "Epic", ahora: Date.now(), cuerpo, url }))
   } catch (error) {
     if (error instanceof Aviso) return json({ aviso: error.message, opciones: error.opciones })
     console.error(JSON.stringify({ evento: "panel:falla", ruta: url.pathname, error: String(error?.stack ?? error).slice(0, 800) }))

@@ -85,7 +85,7 @@ function buscarPersonas(catalogos, tipo, nombre) {
   const palabras = simplificar(nombre).split(" ")
   const personas = parecidos(catalogos[tipo], nombre)
   if (tipo !== "guia") return personas
-  // "Cesar & Conejo" también son salidas de César: se muestran aparte.
+  // "Cesar & Vega" también son salidas de César: se muestran aparte.
   const equipos = catalogos.guia.filter(({ name }) => {
     if (!name.includes("&")) return false
     return name.split("&").some((parte) => {
@@ -239,6 +239,58 @@ export async function resumen(env, catalogos, { desde, hasta }, ahora) {
       ["Sin chofer", String(filas.filter(({ driver_id }) => sinAsignar(catalogos, "chofer", driver_id)).length)],
       ["Por cobrar", dolares(suma(porCobrar))],
     ],
+  }
+}
+
+/** Lo que dejó un período: facturado, lo que cuestan los guías, las comisiones y lo que queda. */
+export async function cierre(env, catalogos, { desde, hasta }) {
+  const [todas, reglas] = await Promise.all([leerReservas(env, desde, hasta), leerReglas(env)])
+  const filas = todas.filter(({ status }) => status !== "cancelled")
+  const suma = (lista, dato) => redondear(lista.reduce((monto, uno) => monto + dato(uno), 0))
+  const facturado = suma(filas, total)
+  const lista = ["guia", "agente"].flatMap((tipo) =>
+    catalogos[tipo]
+      .filter(({ id }) => tipo !== "guia" || !sinAsignar(catalogos, "guia", id))
+      .map((persona) => ({
+        tipo,
+        ...calcularCuenta(catalogos, reglas, tipo, persona, filas.filter((fila) => fila[COLUMNAS[tipo].persona] === persona.id)),
+        pendiente: filas.some((fila) => fila[COLUMNAS[tipo].persona] === persona.id && fila[COLUMNAS[tipo].pagado] === null),
+      }))
+      .filter(({ reservas }) => reservas),
+  )
+  const costo = (tipo) => suma(lista.filter((uno) => uno.tipo === tipo), ({ debe }) => debe)
+  const falta = (tipo) => lista.some((uno) => uno.tipo === tipo && uno.faltan)
+  const monto = (tipo) => (!falta(tipo) ? dolares(costo(tipo)) : costo(tipo) ? `${dolares(costo(tipo))}, incompleto` : "Falta definir el pago")
+  const sinPago = lista.filter(({ faltan }) => faltan).map(({ nombre }) => nombre)
+  const sinTarifa = filas.filter(({ net_rate_cents }) => !net_rate_cents).map(({ code }) => code)
+  const sinGuia = filas.filter(({ guide_id }) => sinAsignar(catalogos, "guia", guide_id)).map(({ code }) => code)
+  return {
+    texto: [
+      `Semana del ${fechaLegible(desde)} al ${fechaLegible(hasta)}.`,
+      sinPago.length
+        ? `Para darte la ganancia me falta saber cuánto se le paga a ${sinPago.join(", ")}. Dímelo una sola vez en el chat, por ejemplo: "A todos los guías les pagamos 50 dólares por salida".`
+        : "La ganancia es antes de otros gastos, como entradas, transporte o alimentación.",
+      sinTarifa.length && `Sin tarifa, cuentan como $0: ${sinTarifa.join(", ")}.`,
+      sinGuia.length && `Sin guía anotado: ${sinGuia.join(", ")}.`,
+    ].filter(Boolean).join(" "),
+    datos: [
+      ["Facturado", dolares(facturado)],
+      ["Por cobrar", dolares(suma(filas.filter(({ payment_pending }) => payment_pending), total))],
+      ["Reservas", String(filas.length)],
+      ["Pasajeros", String(filas.reduce((cantidad, { people }) => cantidad + people, 0))],
+      ["Guías", monto("guia")],
+      ["Comisiones", monto("agente")],
+      ["Ganancia", sinPago.length ? "Sin calcular" : dolares(redondear(facturado - costo("guia") - costo("agente")))],
+    ],
+    tabla: lista.length
+      ? {
+          columnas: ["Nombre", "Es", "Salidas", "Facturado", "Gana", "Pago"],
+          filas: lista.map((uno) => [
+            uno.nombre, uno.tipo === "guia" ? "Guía" : "Agente", String(uno.salidas), dolares(uno.facturado),
+            uno.faltan === uno.salidas ? "Falta definirlo" : dolares(uno.debe), uno.pendiente ? "Pendiente" : "Pagado",
+          ]),
+        }
+      : undefined,
   }
 }
 
