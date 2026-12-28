@@ -226,3 +226,12 @@ test("sin ninguna regla de pago no dice que se deben cero dólares", async () =>
   const { bloques } = await pedir({ intencion: "deuda" })
   for (const { texto } of bloques) assert.doesNotMatch(texto, /\$0/)
 })
+
+test("un pago sin nombre no se aplica a todos si nadie lo dijo", () => {
+  const regla = (texto) =>
+    completarPagos(catalogos, { intencion: "cambiar", cambios: [{ accion: "regla_pago", campos: campos({ modo: "porcentaje", valor: 10, tour: "Caminata en los altos" }) }] }, texto, AHORA).cambios[0]
+  const altos = regla("Los Altos gana 10% de comisión")
+  assert.deepEqual([altos.catalogo, altos.nombre, altos.campos.length], ["agente", "Los Altos", 2])
+  assert.equal(regla("A todos los agentes les damos 10%").nombre, undefined)
+  assert.throws(() => regla("gana 10%"), /A quién/)
+})

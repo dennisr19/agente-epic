@@ -98,12 +98,12 @@ const rutas = {
     const conversacion = leerConversacion(cuerpo.mensajes)
     let plan
     try {
-      plan = completarPagos(catalogos, await planear(env, catalogos, conversacion, ahora), conversacion.at(-1).content, ahora)
+      plan = await planear(env, catalogos, conversacion, ahora)
     } catch {
       throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
     }
     try {
-      return await ejecutar(env, catalogos, plan, usuario, ahora)
+      return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora)
     } catch (error) {
       if (error.faltan) return { texto: error.message, copiar: respuestaCliente(error.faltan) }
       throw error
