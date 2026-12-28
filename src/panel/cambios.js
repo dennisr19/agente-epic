@@ -68,7 +68,7 @@ const lineas = (catalogos, definiciones, antes, despues) =>
 const tituloReserva = (catalogos, fila) =>
   `${fila.code}, ${fila.customer_name}, ${nombreDe(catalogos, "tour", fila.tour_id) ?? "sin tour"}, ${fila.date.split("-").reverse().join("/")}`
 
-function revisarReserva(catalogos, filas, fila, ahora) {
+export function revisarReserva(catalogos, filas, fila, ahora) {
   const avisos = []
   const salida = fila.time ? momentoSalida(fila.date, fila.time) : null
   if (salida && salida <= ahora) avisos.push("Esta salida ya pasó.")

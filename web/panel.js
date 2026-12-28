@@ -60,7 +60,7 @@
   let ocupado = false
   const mensajes = h("div", { className: "ea-mensajes", role: "log", "aria-live": "polite" })
   const escribir = h("textarea", {
-    rows: 1, maxLength: 6000, "aria-label": "Mensaje para el agente", placeholder: "Escribe lo que necesitas",
+    rows: 1, maxLength: 6000, "aria-label": "Mensaje para el agente", placeholder: "Escribe o habla",
     oninput: () => ajustar(),
     onkeydown: (evento) => {
       if (evento.key !== "Enter" || evento.shiftKey || evento.isComposing) return
@@ -69,6 +69,102 @@
     },
   })
   const enviarBoton = h("button", { type: "submit", className: "ea-boton ea-fuerte" }, "Enviar")
+
+  // El micrófono graba, el servidor lo pasa a texto y sale como un mensaje más. Los cambios se aprueban igual.
+  const GRABACION_MAXIMA = 60
+  let grabando = null
+  const ICONO_VOZ = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span></span>'
+  const microfono = h("button", { type: "button", innerHTML: ICONO_VOZ, className: "ea-boton ea-micro", "aria-label": "Hablarle al agente", hidden: !window.MediaRecorder || !navigator.mediaDevices, onclick: () => (grabando ? grabando.terminar(true) : grabar()) })
+  const cancelarVoz = h("button", { type: "button", className: "ea-boton", hidden: true, onclick: () => grabando?.terminar(false) }, "Cancelar")
+  const avisoVoz = h("p", { className: "ea-voz ea-tenue", role: "status", hidden: true })
+  const decirVoz = (texto, falla) => {
+    avisoVoz.hidden = !texto
+    avisoVoz.className = `ea-voz ${falla ? "ea-falla" : "ea-tenue"}`
+    avisoVoz.textContent = texto
+  }
+
+  async function grabar() {
+    if (ocupado) return
+    let entrada
+    microfono.disabled = true
+    try {
+      entrada = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      return decirVoz("Para hablarle, permite el micrófono a sistemaepiccr.com en los ajustes del navegador.", true)
+    } finally {
+      microfono.disabled = false
+    }
+    const partes = []
+    const grabadora = new MediaRecorder(entrada)
+    const inicioVoz = Date.now()
+    const vaPor = () => {
+      const segundos = Math.floor((Date.now() - inicioVoz) / 1000)
+      microfono.lastChild.textContent = `Enviar 0:${String(Math.min(segundos, 59)).padStart(2, "0")}`
+      if (segundos >= GRABACION_MAXIMA) grabando?.terminar(true)
+    }
+    const reloj = setInterval(vaPor, 250)
+    const cambiar = (si) => {
+      microfono.classList.toggle("ea-grabando", si)
+      cancelarVoz.hidden = !si
+      escribir.hidden = enviarBoton.hidden = si
+      if (!si) microfono.lastChild.textContent = ""
+    }
+    grabando = {
+      terminar(sirve) {
+        clearInterval(reloj)
+        grabando = null
+        grabadora.onstop = () => {
+          for (const pista of entrada.getTracks()) pista.stop()
+          cambiar(false)
+          decirVoz("")
+          if (sirve) dictar(new Blob(partes, { type: grabadora.mimeType }))
+        }
+        grabadora.stop()
+      },
+    }
+    grabadora.ondataavailable = ({ data }) => partes.push(data)
+    grabadora.start()
+    cambiar(true)
+    vaPor()
+    decirVoz("Te escucho. Di el nombre del huésped o el código y lo que quieres cambiar.")
+  }
+
+  async function dictar(audio) {
+    microfono.disabled = enviarBoton.disabled = true
+    decirVoz("Escribiendo lo que dijiste…")
+    try {
+      const respuesta = await pedir("voz", { audio: await comoWav(audio) })
+      if (respuesta.aviso) throw new Error(respuesta.aviso)
+      decirVoz("")
+      enviarBoton.disabled = false
+      enviar([escribir.value.trim(), respuesta.texto].filter(Boolean).join(" "))
+    } catch (error) {
+      decirVoz(error.message, true)
+      enviarBoton.disabled = false
+    }
+    microfono.disabled = false
+  }
+
+  /** Cada teléfono graba en su formato. Aquí todos quedan igual: una sola voz, 16 mil muestras por segundo. */
+  async function comoWav(audio) {
+    const contexto = new (window.AudioContext ?? window.webkitAudioContext)()
+    const grabado = await contexto.decodeAudioData(await audio.arrayBuffer()).catch(() => { throw new Error("No se grabó nada. Inténtalo otra vez.") }).finally(() => contexto.close())
+    const taller = new OfflineAudioContext(1, Math.max(1, Math.ceil(grabado.duration * 16000)), 16000)
+    const fuente = taller.createBufferSource()
+    fuente.buffer = grabado
+    fuente.connect(taller.destination)
+    fuente.start()
+    const muestras = (await taller.startRendering()).getChannelData(0)
+    const vista = new DataView(new ArrayBuffer(44 + muestras.length * 2))
+    const letras = (lugar, texto) => [...texto].forEach((letra, i) => vista.setUint8(lugar + i, letra.charCodeAt(0)))
+    letras(0, "RIFF"); vista.setUint32(4, 36 + muestras.length * 2, true); letras(8, "WAVEfmt ")
+    vista.setUint32(16, 16, true); vista.setUint16(20, 1, true); vista.setUint16(22, 1, true); vista.setUint32(24, 16000, true)
+    vista.setUint32(28, 32000, true); vista.setUint16(32, 2, true); vista.setUint16(34, 16, true)
+    letras(36, "data"); vista.setUint32(40, muestras.length * 2, true)
+    muestras.forEach((valor, i) => vista.setInt16(44 + i * 2, Math.max(-1, Math.min(1, valor)) * 32767, true))
+    const direccion = await new Promise((listo) => { const lector = new FileReader(); lector.onload = () => listo(lector.result); lector.readAsDataURL(new Blob([vista])) })
+    return direccion.slice(direccion.indexOf(",") + 1)
+  }
 
   function ajustar() {
     escribir.style.height = "auto"
@@ -234,6 +330,7 @@
   async function cargarHoy() {
     try {
       const { datos, porAutorizar, hoteles } = await pedir("hoy")
+      navigator.setAppBadge?.(hoteles ?? 0).catch(() => {})
       pestanas.hoteles.replaceChildren(vistas.hoteles[0], ...(hoteles ? [h("b", {}, String(hoteles))] : []))
       pestanas.operacion.replaceChildren(vistas.operacion[0], ...(porAutorizar ? [h("b", {}, "Por autorizar")] : []))
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("dl", { className: "ea-lista" }, datos.map(([nombre, valor]) => h("div", {}, h("dt", {}, nombre), h("dd", {}, valor)))))
@@ -254,8 +351,8 @@
   }
 
   const vistaChat = h("div", { className: "ea-chat" },
-    h("div", { className: "ea-tarjeta ea-conversacion" }, mensajes,
-      h("form", { className: "ea-redactar", onsubmit: (evento) => { evento.preventDefault(); enviar(escribir.value) } }, escribir, enviarBoton)),
+    h("div", { className: "ea-tarjeta ea-conversacion" }, mensajes, avisoVoz,
+      h("form", { className: "ea-redactar", onsubmit: (evento) => { evento.preventDefault(); enviar(escribir.value) } }, escribir, cancelarVoz, microfono, enviarBoton)),
     h("aside", { className: "ea-lado" }, hoy, correos),
   )
   mensajes.append(inicio())
@@ -782,10 +879,22 @@
         : h("span", { className: "ea-tenue" }, RECIBO[uno.estado])), rechazo)
   }
 
-  function pintarHoteles({ pedidos, enlaces, hoteles, agentes, dueno }) {
+  function filaCambio(una) {
+    const cancela = una.tipo === "cancelar"
+    const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
+    const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Responder al hotel", "solicitud", () => ({ id: una.id, motivo: motivo.value }), pintarHoteles))
+    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" },
+      h("div", { className: "ea-cambio-pedido" }, h("strong", {}, `${una.hotel} pide ${cancela ? "cancelar" : "cambiar"}: ${una.cliente}`),
+        h("p", { className: "ea-tenue" }, `${una.codigo}, ${una.tour ?? "sin tour"}, ${fechaLarga(una.fecha)}, ${una.hora ?? "sin hora"}. Lo pidió ${una.quien}, ${momento(una.enviada)}`),
+        detalle(una.lineas), una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso))),
+      h("span", { className: "ea-opciones" }, accion(cancela ? "Aceptar la cancelación" : "Aceptar el cambio", "solicitud", () => ({ id: una.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))), rechazo)
+  }
+
+  function pintarHoteles({ pedidos, solicitudes, enlaces, hoteles, agentes, dueno }) {
     const agente = elegir("Quién gana la comisión", agentes, "", () => {}, "Sin comisión")
     const hotel = elegir("Hotel", hoteles, "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
     vistaHoteles.replaceChildren(
+      ...(solicitudes.length ? [seccion("Cambios que piden los hoteles", "La reserva sigue igual hasta que aceptes. Si aceptas, puedes deshacerlo en Cambios guardados.", solicitudes.map(filaCambio))] : []),
       seccion("Reservas enviadas por los hoteles", pedidos.length ? "Ya están en Epic. Al tocar Recibida, el recepcionista lo ve en su enlace." : "Cuando un hotel envíe una reserva, aparece aquí y te llega un correo.", pedidos.map(filaPedido)),
       seccion("Enlace de cada hotel", "Quien tenga el enlace puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
         dueno && h("div", { className: "ea-pie" }, hotel, agente, accion("Crear enlace", "enlace", () => ({ hotel: hotel.value, agente: agente.value }), pintarHoteles, "ea-fuerte")),
@@ -822,6 +931,82 @@
     }
   }
 
+  // -------------------------------------------------------------- Avisos
+
+  const enIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true
+  const puedeSonar = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
+  const avisosBoton = boton("Activar avisos", () => abrirAvisos())
+  const ventana = h("dialog", { className: "ea ea-ventana", "aria-label": "Avisos en este aparato" })
+  const suscripcion = async () => (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()
+  const marcarAvisos = (activos) => { avisosBoton.textContent = activos ? "Avisos activos" : "Activar avisos"; avisosBoton.dataset.activos = activos ? "si" : "" }
+
+  /** Al abrir Epic, este aparato se vuelve a anotar por si el teléfono cambió su dirección de avisos. */
+  async function revisarAvisos() {
+    if (!puedeSonar || Notification.permission !== "granted") return
+    const actual = await suscripcion().catch(() => null)
+    if (!actual) return
+    marcarAvisos(true)
+    pedir("avisos", { suscripcion: actual }).catch(() => {})
+  }
+
+  async function activarAvisos() {
+    if ((await Notification.requestPermission()) !== "granted")
+      throw new Error("El teléfono no dio permiso. Actívalo en los ajustes del aparato, en las notificaciones de Epic, y vuelve a intentarlo.")
+    await navigator.serviceWorker.register("/api/agente/avisos.js", { scope: "/" })
+    const registro = await navigator.serviceWorker.ready
+    const { llave } = await pedir("avisos")
+    const bytes = Uint8Array.from(atob(llave.replace(/-/g, "+").replace(/_/g, "/")), (letra) => letra.charCodeAt(0))
+    const nueva = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes })
+    const respuesta = await pedir("avisos", { suscripcion: nueva })
+    if (respuesta.aviso) throw new Error(respuesta.aviso)
+    marcarAvisos(true)
+  }
+
+  function abrirAvisos() {
+    const estado = h("p", { role: "status", className: "ea-tenue" })
+    const cerrar = boton("Cerrar", () => ventana.close())
+    const activos = Boolean(avisosBoton.dataset.activos)
+    const paso = (texto) => h("li", {}, texto)
+    const con = (texto, hacer, clase) => {
+      const control = boton(texto, async () => {
+        control.disabled = true
+        estado.className = "ea-tenue"
+        estado.textContent = "Un momento…"
+        try {
+          estado.textContent = await hacer()
+          control.remove()
+        } catch (error) {
+          estado.className = "ea-falla"
+          estado.textContent = error.message
+          control.disabled = false
+        }
+      }, clase)
+      return control
+    }
+    ventana.replaceChildren(h("h2", {}, activos ? "Avisos activos en este aparato" : "Avisos en este aparato"),
+      ...(activos ? [
+        h("p", {}, "Te avisamos de cada reserva nueva y de cada cambio que pida un hotel."), estado,
+        h("div", { className: "ea-opciones" }, cerrar, con("Dejar de avisar aquí", async () => {
+          const actual = await suscripcion()
+          if (actual) {
+            await pedir("avisos", { quitar: actual.endpoint })
+            await actual.unsubscribe()
+          }
+          marcarAvisos(false)
+          return "Listo. Este aparato ya no recibe avisos."
+        })),
+      ] : enIphone && !instalada ? [
+        h("p", {}, "En el iPhone, Epic tiene que estar en tu pantalla de inicio. Se hace una sola vez:"),
+        h("ol", {}, paso("Abre esta página en Safari y toca Compartir, el cuadro con la flecha hacia arriba."), paso("Toca Agregar a inicio y luego Agregar."), paso("Abre Epic desde el ícono nuevo, inicia sesión y toca Activar avisos.")),
+        h("div", { className: "ea-opciones" }, cerrar),
+      ] : !puedeSonar ? [h("p", {}, "Este navegador no puede recibir avisos. Prueba con Safari en el iPhone o con Chrome."), h("div", { className: "ea-opciones" }, cerrar)] : [
+        h("p", {}, "Suena en este aparato cuando entra una reserva nueva o un hotel pide un cambio, aunque Epic esté cerrado."), estado,
+        h("div", { className: "ea-opciones" }, con("Activar", async () => { await activarAvisos(); return "Listo. Te acabo de mandar un aviso de prueba." }, "ea-fuerte"), cerrar),
+      ]))
+    ventana.showModal()
+  }
+
   // --------------------------------------------------------------- Marco
 
   const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
@@ -854,6 +1039,7 @@
     enlaces.replaceChildren(
       h("a", { className: "ea-boton", href: "/reservas/recepcionista" }, "Solicitudes", pendientes && h("b", {}, pendientes)),
       ...(permitido ? [h("a", { className: "ea-boton", href: "/asistente/actividad" }, "Actividad"), h("a", { className: "ea-boton", href: "/asistente/whatsapp" }, "WhatsApp")] : []),
+      avisosBoton,
       boton("Preparar operación", () => abrirOperacion(), "ea-fuerte"),
     )
   }
@@ -865,6 +1051,8 @@
     if (raiz.isConnected || !Object.keys(seccion).some((clave) => clave.startsWith("__react"))) return
     pintarEnlaces(seccion)
     seccion.parentElement.append(raiz)
+    document.body.append(ventana)
+    revisarAvisos()
     cargarHoy()
     cargarCorreos()
     // Los correos del agente traen aquí directo.

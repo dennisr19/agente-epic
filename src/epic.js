@@ -1,3 +1,4 @@
+import { archivoDeLaApp, ENCABEZADO } from "./aplicacion.js"
 import { atenderHotel } from "./hoteles.js"
 import { trabajar } from "./index.js"
 import { anotarAutor, atender } from "./panel/api.js"
@@ -34,13 +35,15 @@ export const ajustes = (env) => ({
   ...whatsapp(env),
 })
 
-/** Pone el panel en las páginas de Epic. Si no carga, la sección de siempre vuelve a verse. */
-const conPanel = (respuesta) =>
+const PANEL = `<link rel="stylesheet" href="/api/agente/panel.css"><script src="/api/agente/panel.js" defer onerror="document.querySelector('link[href=\\'/api/agente/panel.css\\']').remove()"></script>`
+
+/** Pone el panel en las páginas de Epic. Si no carga, la sección de siempre vuelve a verse. Antes de iniciar sesión solo va lo de instalar la app. */
+const conPanel = (respuesta, dentro) =>
   new HTMLRewriter()
     .on("head", {
       element: (cabeza) =>
         cabeza.append(
-          `<link rel="stylesheet" href="/api/agente/panel.css"><script src="/api/agente/panel.js" defer onerror="document.querySelector('link[href=\\'/api/agente/panel.css\\']').remove()"></script>`,
+          `${ENCABEZADO}${dentro ? PANEL : ""}`,
           { html: true },
         ),
     })
@@ -54,6 +57,8 @@ export const conAgente = (epic, panel) => ({
     const tipo = { "/api/agente/panel.css": "css", "/api/agente/panel.js": "javascript" }[pathname]
     if (tipo)
       return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
+    const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname))
+    if (archivo) return archivo
     if (/^\/h\/[^/]+\/\w+$/.test(pathname))
       return new Response(panel.hotel, {
         headers: {
@@ -71,8 +76,8 @@ export const conAgente = (epic, panel) => ({
     const formulario = peticion.method === "POST" && pathname === "/reservas/nueva" && { desde: Date.now(), copia: new Request(peticion.url, { headers: { cookie: peticion.headers.get("cookie") ?? "" } }) }
     const respuesta = await epic.fetch(peticion, env, ctx)
     if (formulario) ctx.waitUntil(anotarAutor(epic, ajustes(env), formulario.copia, env, ctx, formulario.desde))
-    const esPagina = respuesta.headers.get("content-type")?.startsWith("text/html") && !pathname.startsWith("/sign-in")
-    return esPagina ? conPanel(respuesta) : respuesta
+    const esPagina = respuesta.headers.get("content-type")?.startsWith("text/html")
+    return esPagina ? conPanel(respuesta, !pathname.startsWith("/sign-in")) : respuesta
   },
   async scheduled(evento, env, ctx) {
     const turno = new Date(evento.scheduledTime).getUTCMinutes() % 5 === 0

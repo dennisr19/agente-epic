@@ -3,12 +3,13 @@ import { enCostaRica, fechaLegible, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
-import { administrarEnlace, ajustar, descartar, escribirCliente, responderPedido, verControl, verHoteles } from "./control.js"
+import { administrarEnlace, ajustar, descartar, escribirCliente, esperanRespuesta, resolverSolicitud, responderPedido, verControl, verHoteles } from "./control.js"
 import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
 import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
-import { pedidosNuevos } from "../hoteles.js"
+import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
+import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
 import { planear } from "./plan.js"
@@ -179,6 +180,21 @@ const rutas = {
     await refrescar(env)
     return respuesta
   },
+  "POST solicitud": ({ env, catalogos, usuario, nombre, ahora, cuerpo }) => resolverSolicitud(env, catalogos, cuerpo, usuario, nombre, ahora),
+  "POST voz": ({ env, catalogos, ahora, cuerpo }) => escuchar(env, catalogos, cuerpo, ahora),
+  "GET avisos": async ({ env }) => ({ llave: await llavePublica(env) }),
+  /** El primer aviso sale al activar: así la persona comprueba en el momento que le suena. */
+  async "POST avisos"({ env, usuario, ahora, cuerpo }) {
+    if (cuerpo.quitar) {
+      await quitarAparato(env, cuerpo.quitar)
+      return {}
+    }
+    const aparato = await guardarAparato(env, cuerpo.suscripcion, usuario, ahora)
+    if (!aparato) throw new Aviso("Este aparato no acepta avisos.")
+    if (aparato.nuevo && !(await empujar(env, { titulo: "Avisos activados", texto: "Aquí te llegará cada reserva nueva y cada cambio que pidan los hoteles.", url: "/asistente?hoteles", etiqueta: "prueba" }, aparato.endpoint)))
+      throw new Aviso("El aviso de prueba no salió. Inténtalo otra vez en un momento.")
+    return {}
+  },
   "GET entradas": ({ env, catalogos, ahora }) => verEntradas(env, catalogos, ahora),
   "POST pasaporte": ({ env, ahora, cuerpo }) => leerPasaporte(env, cuerpo, ahora),
   async "POST entradas"({ env, catalogos, ahora, cuerpo }) {
@@ -195,7 +211,7 @@ const rutas = {
       resumen(env, catalogos, {}, ahora),
       leerReservas(env, manana, manana),
       verEnvios(env, manana),
-      pedidosNuevos(env),
+      esperanRespuesta(env),
     ])
     const salen = filas.some(({ status }) => status === "confirmed")
     return { ...hoy, hoteles, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }

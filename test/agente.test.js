@@ -54,11 +54,13 @@ let base, env, correos, ia, enviados, fallar, contestados
 beforeEach(() => {
   base = new DatabaseSync(":memory:")
   base.exec(ESQUEMA)
+  base.exec(`CREATE TABLE "user" (id TEXT PRIMARY KEY, name TEXT, email TEXT, organization_id TEXT)`)
   base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0002_panel.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0003_autorizar.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0005_mejoras.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0006_hoteles.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0008_avisos_y_solicitudes.sql", import.meta.url), "utf8"))
   base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
   base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {

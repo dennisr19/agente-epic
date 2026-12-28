@@ -1,5 +1,6 @@
 import { leerAjuste, porPreguntar, preguntar, redactar, SOLICITUDES, tourDe } from "../clientes.js"
-import { cambiarEnlace, crearEnlace, marcarRecibido, verPedidos } from "../hoteles.js"
+import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
+import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
 import { problemas, semanaPasada } from "../manana.js"
 import { enCostaRica } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
@@ -71,10 +72,10 @@ const agenteHabitual = async (env) =>
      WHERE organization_id = ? AND hotel_id IS NOT NULL AND agent_id IS NOT NULL AND status <> 'cancelled' GROUP BY hotel_id, agent_id) GROUP BY hotel_id`,
   ).bind(env.ORGANIZACION_ID).all()).results.map(({ hotel_id, agent_id }) => [hotel_id, agent_id]))
 
-export async function verHoteles(env, catalogos, usuario) {
+export async function verHoteles(env, catalogos, usuario, ahora = Date.now()) {
   const activos = (tipo) => catalogos[tipo].filter(({ active }) => active).map(({ id, name }) => ({ id, nombre: name }))
-  const [datos, habitual] = await Promise.all([verPedidos(env), agenteHabitual(env)])
-  return { ...datos, dueno: esDueno(env, usuario), hoteles: activos("hotel").map((hotel) => ({ ...hotel, agente: habitual[hotel.id] ?? "" })), agentes: activos("agente") }
+  const [datos, habitual, solicitudes] = await Promise.all([verPedidos(env), agenteHabitual(env), verSolicitudes(env, catalogos, ahora)])
+  return { ...datos, solicitudes, dueno: esDueno(env, usuario), hoteles: activos("hotel").map((hotel) => ({ ...hotel, agente: habitual[hotel.id] ?? "" })), agentes: activos("agente") }
 }
 
 export async function administrarEnlace(env, catalogos, cuerpo, usuario, ahora) {
@@ -101,3 +102,12 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
   await marcarRecibido(env, fila.id, nombre, texto, ahora)
   return verHoteles(env, catalogos, usuario)
 }
+
+/** Aceptar aplica el cambio en Epic, y se puede deshacer en Cambios guardados. Rechazar solo le responde al hotel. */
+export async function resolverSolicitud(env, catalogos, cuerpo, usuario, nombre, ahora) {
+  await responderSolicitud(env, cuerpo, usuario, nombre, ahora)
+  return verHoteles(env, catalogos, usuario, ahora)
+}
+
+/** Lo que mandaron los hoteles y todavía espera respuesta. */
+export const esperanRespuesta = async (env) => (await Promise.all([pedidosNuevos(env), porResponder(env)])).reduce((suma, n) => suma + n)

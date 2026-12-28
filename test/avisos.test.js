@@ -1,0 +1,162 @@
+import assert from "node:assert/strict"
+import { createECDH, createDecipheriv, hkdfSync, verify, createPublicKey } from "node:crypto"
+import { beforeEach, test } from "node:test"
+import { archivoDeLaApp } from "../src/aplicacion.js"
+import { empujar, guardarAparato, llavePublica } from "../src/empuje.js"
+import { atenderHotel } from "../src/hoteles.js"
+import { avisarSolicitudes } from "../src/solicitudes.js"
+import { deshacer, historial } from "../src/panel/cambios.js"
+import { cargarCatalogos } from "../src/panel/catalogo.js"
+import { administrarEnlace, esperanRespuesta, resolverSolicitud, verHoteles } from "../src/panel/control.js"
+import { escuchar } from "../src/panel/voz.js"
+import { preparar } from "./base.js"
+
+const AHORA = Date.parse("2027-01-10T15:00:00-06:00")
+const DUENO = "dueno@epic.test"
+let base, env, catalogos, correos, empujes, respuestaPush, codigo
+
+/** Un teléfono de mentira que descifra como lo haría el navegador. */
+function telefono(endpoint) {
+  const ecdh = createECDH("prime256v1")
+  ecdh.generateKeys()
+  const auth = Buffer.alloc(16, 7)
+  return {
+    suscripcion: { endpoint, keys: { p256dh: ecdh.getPublicKey("base64url"), auth: auth.toString("base64url") } },
+    abrir(cuerpo) {
+      const [sal, suya, cifrado] = [cuerpo.subarray(0, 16), cuerpo.subarray(21, 86), cuerpo.subarray(86)]
+      const base = Buffer.from(hkdfSync("sha256", ecdh.computeSecret(suya), auth, Buffer.concat([Buffer.from("WebPush: info\0"), ecdh.getPublicKey(), suya]), 32))
+      const llave = Buffer.from(hkdfSync("sha256", base, sal, "Content-Encoding: aes128gcm\0", 16))
+      const claro = createDecipheriv("aes-128-gcm", llave, Buffer.from(hkdfSync("sha256", base, sal, "Content-Encoding: nonce\0", 12)))
+      claro.setAuthTag(cifrado.subarray(-16))
+      const texto = Buffer.concat([claro.update(cifrado.subarray(0, -16)), claro.final()])
+      assert.equal(texto.at(-1), 2)
+      return JSON.parse(texto.subarray(0, -1))
+    },
+  }
+}
+const una = (id) => base.prepare("SELECT * FROM reservations WHERE id = ?").get(id)
+
+beforeEach(async () => {
+  ;({ base, env } = preparar())
+  Object.assign(env, { CORREO_DUENO: DUENO, RESEND_API_KEY: "r", PANEL: "https://epic.test/asistente" })
+  base.exec(`INSERT INTO "user" (id, name, email, organization_id) VALUES ('u1', 'Dennis', '${DUENO}', 'o')`)
+  const nueva = base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, hotel_id, guide_id, net_rate_cents, deposit_cents, status) VALUES (?, 'o', ?, ?, ?, ?, ?, 't1', ?, ?, 6000, ?, ?)")
+  nueva.run("r1", "T1", "2027-01-14", "07:30", "Ana Mora", 2, "h1", "g1", 2000, "confirmed")
+  nueva.run("r2", "T2", "2027-01-15", "09:00", "Leo Vega", 2, null, "g1", 0, "confirmed")
+  nueva.run("r3", "T3", "2027-01-16", "08:00", "Sol Ruiz", 2, "h1", null, 0, "cancelled")
+  catalogos = await cargarCatalogos(env)
+  ;[correos, empujes, respuestaPush] = [[], [], 201]
+  globalThis.fetch = async (url, { body, headers }) => {
+    if (url === "https://api.resend.com/emails") {
+      correos.push(JSON.parse(body))
+      return Response.json({})
+    }
+    empujes.push({ url, headers, cuerpo: Buffer.from(body) })
+    return new Response(null, { status: respuestaPush })
+  }
+  codigo = (await administrarEnlace(env, catalogos, { hotel: "h1" }, DUENO, AHORA)).enlaces[0].codigo
+})
+const pedir = async (solicitud, recepcionista = "Luis") =>
+  (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${codigo}`, { method: "POST", headers: { origin: "https://epic.test" }, body: JSON.stringify({ solicitud, recepcionista }) }), AHORA)).json()
+const cambio = { reserva: "r1", tipo: "cambiar", fecha: "2027-01-15", hora: "08:00", personas: "4", nota: "" }
+
+test("el aviso llega cifrado y firmado, y solo a servicios de avisos conocidos", async () => {
+  const mio = telefono("https://web.push.apple.com/abc")
+  assert.equal((await guardarAparato(env, mio.suscripcion, DUENO, AHORA)).nuevo, true)
+  assert.equal((await guardarAparato(env, mio.suscripcion, DUENO, AHORA)).nuevo, false)
+  for (const malo of ["http://web.push.apple.com/a", "https://web.push.apple.com.malo.test/a", "https://malo.test/a", "https://localhost/a"])
+    assert.equal(await guardarAparato(env, { ...mio.suscripcion, endpoint: malo }, DUENO, AHORA), null)
+  assert.equal(await guardarAparato(env, undefined, DUENO, AHORA), null)
+  const aviso = { titulo: "Nueva reserva de Los Altos", texto: "Ana, 2 pax", url: "/asistente?hoteles", etiqueta: "x" }
+  assert.equal(await empujar(env, aviso), 1)
+  assert.deepEqual(mio.abrir(empujes[0].cuerpo), aviso)
+  const [, jwt, k] = /^vapid t=(.+), k=(.+)$/.exec(empujes[0].headers.Authorization)
+  assert.equal(k, await llavePublica(env))
+  const punto = Buffer.from(k, "base64url")
+  const llave = createPublicKey({ key: { kty: "EC", crv: "P-256", x: punto.subarray(1, 33).toString("base64url"), y: punto.subarray(33).toString("base64url") }, format: "jwk" })
+  const [cabeza, datos, firma] = jwt.split(".")
+  assert.ok(verify("sha256", Buffer.from(`${cabeza}.${datos}`), { key: llave, dsaEncoding: "ieee-p1363" }, Buffer.from(firma, "base64url")))
+  assert.equal(JSON.parse(Buffer.from(datos, "base64url")).aud, "https://web.push.apple.com")
+})
+
+test("olvida el aparato que ya no existe y no avisa a quien salió de Epic", async () => {
+  await guardarAparato(env, telefono("https://fcm.googleapis.com/fcm/send/a").suscripcion, DUENO, AHORA)
+  await guardarAparato(env, telefono("https://web.push.apple.com/b").suscripcion, "exempleado@epic.test", AHORA)
+  respuestaPush = 410
+  assert.equal(await empujar(env, { titulo: "a" }), 0)
+  assert.equal(empujes.length, 1)
+  assert.deepEqual(base.prepare("SELECT usuario FROM agente_aparatos").all().map(({ usuario }) => usuario), ["exempleado@epic.test"])
+})
+
+test("el hotel pide un cambio, Epic lo acepta y se puede deshacer", async () => {
+  const mio = telefono("https://web.push.apple.com/abc")
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  const { reservas } = await pedir(cambio)
+  assert.equal(reservas.find(({ id }) => id === "r1").solicitud.estado, "pendiente")
+  assert.equal(una("r1").people, 2)
+  assert.equal(mio.abrir(empujes[0].cuerpo).titulo, "The Falls pide un cambio")
+  await avisarSolicitudes(env, AHORA)
+  assert.deepEqual(correos.map(({ subject }) => subject), ["The Falls pide cambiar: Ana Mora, 14/01/2027"])
+  assert.equal(await esperanRespuesta(env), 1)
+  const { solicitudes: [esperando] } = await verHoteles(env, catalogos, DUENO, AHORA)
+  assert.deepEqual(esperando.lineas.map(({ antes, despues }) => [antes, despues]), [["14/01/2027", "15/01/2027"], ["07:30", "08:00"], ["2", "4"]])
+  assert.match(esperando.avisos.join(" "), /César Solano ya tiene otra salida ese día a las 09:00 \(T2\)/)
+  await resolverSolicitud(env, catalogos, { id: esperando.id }, DUENO, "Dennis", AHORA)
+  const fila = una("r1")
+  assert.deepEqual([fila.date, fila.time, fila.people, fila.deposit_cents], ["2027-01-15", "08:00", 4, 4000])
+  assert.equal(await esperanRespuesta(env), 0)
+  await assert.rejects(resolverSolicitud(env, catalogos, { id: esperando.id }, DUENO, "Dennis", AHORA), /ya se respondió/)
+  const [guardado] = await historial(env)
+  await deshacer(env, { id: guardado.id }, DUENO, AHORA)
+  assert.deepEqual([una("r1").date, una("r1").people, una("r1").deposit_cents], ["2027-01-14", 2, 2000])
+})
+
+test("cancelar, rechazar con motivo, reemplazar y retirar", async () => {
+  await pedir(cambio)
+  await pedir({ reserva: "r1", tipo: "cancelar", nota: "El huésped enfermó" })
+  let { solicitudes } = await verHoteles(env, catalogos, DUENO, AHORA)
+  assert.deepEqual(solicitudes.map(({ tipo }) => tipo), ["cancelar"])
+  await assert.rejects(resolverSolicitud(env, catalogos, { id: solicitudes[0].id, motivo: " " }, DUENO, "Dennis", AHORA), /motivo/)
+  await resolverSolicitud(env, catalogos, { id: solicitudes[0].id, motivo: "Ya se compró la entrada" }, DUENO, "Dennis", AHORA)
+  assert.equal(una("r1").status, "confirmed")
+  const { reservas } = await pedir({ reserva: "r1", tipo: "cancelar" })
+  assert.equal(reservas.find(({ id }) => id === "r1").solicitud.estado, "pendiente")
+  const despues = await pedir({ reserva: "r1", retirar: true })
+  assert.equal(despues.reservas.find(({ id }) => id === "r1").solicitud.respuesta, "Ya se compró la entrada")
+  await pedir({ reserva: "r1", tipo: "cancelar", nota: "Se va antes" })
+  ;({ solicitudes } = await verHoteles(env, catalogos, DUENO, AHORA))
+  await resolverSolicitud(env, catalogos, { id: solicitudes[0].id }, DUENO, "Dennis", AHORA)
+  assert.deepEqual([una("r1").status, una("r1").note], ["cancelled", "Cancelación pedida por Luis: Se va antes"])
+})
+
+test("no acepta pedidos sobre reservas ajenas, canceladas o con datos imposibles", async () => {
+  assert.match((await pedir({ ...cambio, reserva: "r2" })).aviso, /No encontré/)
+  assert.match((await pedir({ ...cambio, reserva: "r3" })).aviso, /ya está cancelada/)
+  assert.match((await pedir({ ...cambio, fecha: "2027-01-09" })).aviso, /ya pasaron/)
+  assert.match((await pedir({ ...cambio, personas: "0" })).aviso, /personas/)
+  assert.match((await pedir({ ...cambio, fecha: "2027-01-14", hora: "07:30", personas: "2" })).aviso, /Cambia la fecha/)
+  assert.match((await pedir(cambio, "")).aviso, /nombre/)
+  assert.equal(base.prepare("SELECT count(*) AS n FROM agente_solicitudes").get().n, 0)
+})
+
+test("pasa la voz a texto con los nombres de Epic a mano", async () => {
+  const audio = `UklGR${"A".repeat(4000)}`
+  let pedido
+  env.AI = { run: async (_, datos) => ((pedido = datos), { text: " Pasa a Ana Mora para el viernes. " }) }
+  assert.deepEqual(await escuchar(env, catalogos, { audio }, AHORA), { texto: "Pasa a Ana Mora para el viernes." })
+  assert.equal(pedido.language, "es")
+  assert.match(pedido.initial_prompt, /Ana Mora.*The Falls.*César Solano/)
+  await assert.rejects(escuchar(env, catalogos, { audio: "hola" }, AHORA), /No se grabó/)
+  env.AI = { run: async () => ({ text: "" }) }
+  await assert.rejects(escuchar(env, catalogos, { audio }, AHORA), /No te escuché/)
+})
+
+test("el teléfono puede instalar Epic como app", async () => {
+  const manifiesto = await (await archivoDeLaApp("/api/agente/epic.webmanifest")).json()
+  assert.equal(manifiesto.display, "standalone")
+  for (const { src } of manifiesto.icons) {
+    const icono = Buffer.from(await (await archivoDeLaApp(src)).arrayBuffer())
+    assert.equal(icono.subarray(1, 4).toString(), "PNG")
+  }
+  assert.equal(await archivoDeLaApp("/reservas"), null)
+})

@@ -3,6 +3,8 @@ import { Aviso } from "./panel/catalogo.js"
 import { anotarEntradas, entraAlParque, leerFoto, validarEntradas } from "./panel/entradas.js"
 import { dolares } from "./panel/valores.js"
 import { refrescar } from "./refrescar.js"
+import { empujar } from "./empuje.js"
+import { COLUMNAS, comoSolicitud, pedirCambio, ULTIMA } from "./solicitudes.js"
 import { escaparHtml, simplificar, sinDocumentos } from "./texto.js"
 import { enCostaRica, fechaLegible, momentoSalida, sumarDias } from "./tiempo.js"
 
@@ -82,15 +84,15 @@ const comoVa = (fila) => ({
   estado: fila.status === "cancelled" ? "cancelada" : fila.recibido_en ? "recibida" : fila.enviado_en ? "enviada" : "confirmada",
   // El precio solo sale en las que envió el propio hotel.
   saldo: fila.enviado_en && fila.net_rate_cents ? saldo(fila) : null, pasaportes: fila.ticket_count,
-  recibida: fila.recibido_en, por: fila.recibido_por, respuesta: fila.respuesta,
+  recibida: fila.recibido_en, por: fila.recibido_por, respuesta: fila.respuesta, solicitud: comoSolicitud(fila),
 })
 
 /** Todas las reservas del hotel, las haya enviado por el enlace o las haya anotado Epic. Sin guías, y sin el precio de las que anotó Epic. */
 async function verHotel(env, enlace) {
   const { results } = await env.DB.prepare(
     `SELECT r.id AS reserva_id, r.code, r.date, r.time, r.customer_name, r.people, r.status, r.net_rate_cents, r.deposit_cents, r.ticket_count, t.name AS tour,
-       p.habitacion, p.recepcionista, p.enviado_en, p.recibido_en, p.recibido_por, p.respuesta
-     FROM reservations r LEFT JOIN tours t ON t.id = r.tour_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id
+       p.habitacion, p.recepcionista, p.enviado_en, p.recibido_en, p.recibido_por, p.respuesta, ${COLUMNAS}
+     FROM reservations r LEFT JOIN tours t ON t.id = r.tour_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id ${ULTIMA}
      WHERE r.organization_id = ? AND r.hotel_id = ? ORDER BY r.date DESC, r.time DESC LIMIT 400`,
   )
     .bind(env.ORGANIZACION_ID, enlace.hotel_id)
@@ -179,6 +181,11 @@ async function reservar(env, enlace, cuerpo, ahora) {
     ...anotarEntradas(env, id, entradas),
   ])
   await refrescar(env)
+  await empujar(env, {
+    titulo: `Nueva reserva de ${enlace.hotel}`,
+    texto: `${cliente}, ${personas} pax. ${tour.nombre}, ${fechaLegible(cuerpo.fecha)}, ${cuerpo.hora}. La envió ${recepcionista}.${aviso ? ` ${aviso}` : ""}`,
+    url: "/asistente?hoteles", etiqueta: id,
+  })
   // Si el correo falla ahora, el turno de cada 5 minutos lo reintenta.
   await avisarPedidos(env, ahora).catch((error) => console.error(JSON.stringify({ evento: "hotel:sin-aviso", error: String(error) })))
   return verHotel(env, enlace)
@@ -281,6 +288,10 @@ export async function atenderHotel(env, peticion, ahora = Date.now()) {
     if (peticion.method === "GET") return responder({ ...(await verHotel(env, enlace)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
     if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
+    if (cuerpo.solicitud) {
+      await pedirCambio(env, enlace, cuerpo, ahora)
+      return responder(await verHotel(env, enlace))
+    }
     return responder(await (cuerpo.foto ? leerFotoHotel : reservar)(env, enlace, cuerpo, ahora))
   } catch (error) {
     if (error instanceof Aviso) return responder({ aviso: error.message })

@@ -1,8 +1,9 @@
 import { loNuevo, solicitudDe } from "./clientes.js"
+import { empujar } from "./empuje.js"
 import { leerReserva } from "./ia.js"
 import { refrescar } from "./refrescar.js"
 import { simplificar } from "./texto.js"
-import { momentoSalida } from "./tiempo.js"
+import { fechaLegible, momentoSalida } from "./tiempo.js"
 
 /** Nombres del formulario de la página web y su tour en el catálogo de Epic. */
 const NOMBRES_WEB = {
@@ -210,6 +211,7 @@ export async function procesarCorreos(env, ahora) {
     else {
       await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora, solicitud)
       await refrescar(env)
+      await empujar(env, { titulo: "Nueva reserva de la página", texto: `${datos.cliente}, ${datos.personas} pax. ${tour.name}, ${fechaLegible(datos.fecha)}, ${datos.hora}.`, url: "/asistente?ingresadas", etiqueta: correo.id })
     }
   }
 }

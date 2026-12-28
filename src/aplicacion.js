@@ -1,0 +1,44 @@
+import { dibujarIcono } from "./icono.js"
+
+/** Lo que el teléfono necesita para tratar a Epic como una app: nombre, ícono y quién muestra los avisos. */
+const MANIFIESTO = JSON.stringify({
+  id: "/", name: "Epic Adventures", short_name: "Epic", lang: "es", start_url: "/asistente", scope: "/", display: "standalone",
+  background_color: "#0c0a09", theme_color: "#0c0a09",
+  icons: [192, 512].map((lado) => ({ src: `/api/agente/icono-${lado}.png`, sizes: `${lado}x${lado}`, type: "image/png", purpose: "any" })),
+})
+
+/** Solo muestra avisos y los abre. No guarda ni intercepta las páginas de Epic. */
+const AVISADOR = `
+addEventListener("install", () => skipWaiting())
+addEventListener("activate", (evento) => evento.waitUntil(clients.claim()))
+addEventListener("push", (evento) => {
+  const { titulo, texto, url, etiqueta } = evento.data?.json() ?? { titulo: "Epic Adventures", url: "/asistente" }
+  evento.waitUntil(Promise.all([
+    registration.showNotification(titulo, { body: texto, tag: etiqueta, icon: "/api/agente/icono-192.png", data: url }),
+    navigator.setAppBadge?.().catch(() => {}),
+  ]))
+})
+addEventListener("notificationclick", (evento) => {
+  evento.notification.close()
+  const url = new URL(evento.notification.data ?? "/asistente", location.origin).href
+  evento.waitUntil((async () => {
+    const [abierta] = await clients.matchAll({ type: "window" })
+    try {
+      await (await abierta.focus()).navigate(url)
+    } catch {
+      await clients.openWindow(url)
+    }
+  })())
+})`
+
+export const ENCABEZADO =
+  `<link rel="manifest" href="/api/agente/epic.webmanifest"><link rel="apple-touch-icon" href="/api/agente/icono-180.png"><meta name="apple-mobile-web-app-title" content="Epic">`
+
+/** Son públicos: el teléfono los pide sin la sesión de la persona. */
+export async function archivoDeLaApp(ruta) {
+  if (ruta === "/api/agente/epic.webmanifest") return new Response(MANIFIESTO, { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
+  if (ruta === "/api/agente/avisos.js")
+    return new Response(AVISADOR, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" } })
+  const lado = Number(/^\/api\/agente\/icono-(180|192|512)\.png$/.exec(ruta)?.[1])
+  return lado ? new Response(await dibujarIcono(lado), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=604800" } }) : null
+}
