@@ -95,7 +95,7 @@ beforeEach(() => {
     if (hostname === "gmail.googleapis.com") {
       const id = pathname.split("/messages/")[1]
       if (!id) return Response.json({ messages: Object.keys(correos).map((clave) => ({ id: clave })) })
-      const { asunto = "New reservation request — Jane", de = "Web <no-reply@epicadventurescr.com>", auth = "" } = correos[id]
+      const { asunto = "New reservation request — Jane", de = "Web <no-reply@epicadventurescr.com>", auth = "", hora = "7:30 AM" } = correos[id]
       return Response.json({
         internalDate: String(TARDE),
         payload: {
@@ -105,7 +105,7 @@ beforeEach(() => {
             { name: "From", value: de },
             { name: "Authentication-Results", value: auth },
           ],
-          parts: [{ mimeType: "text/html", body: { data: Buffer.from(`<table><tr><td>Name</td><td>${id}</td></tr></table>`).toString("base64url") } }],
+          parts: [{ mimeType: "text/html", body: { data: Buffer.from(`<table><tr><td>Name</td><td>${id}</td></tr><tr><td>Time</td><td>${hora}</td></tr></table>`).toString("base64url") } }],
         },
       })
     }
@@ -113,7 +113,7 @@ beforeEach(() => {
     if (hostname === "openrouter.ai") {
       enviados.ia++
       const { correo } = JSON.parse(cuerpo.messages[1].content)
-      return Response.json({ choices: [{ message: { content: JSON.stringify(ia[correo.replace("Name ", "")]) } }] })
+      return Response.json({ choices: [{ message: { content: JSON.stringify(ia[/Name (\S+)/.exec(correo)[1]]) } }] })
     }
     if (hostname === "api.resend.com") enviados.resend.push(cuerpo)
     else if (hostname === "graph.facebook.com") enviados.meta.push(cuerpo)
@@ -261,4 +261,23 @@ test("teléfonos y fechas", () => {
   assert.equal(numeroWhatsApp("+1 (555) 000-1111"), "15550001111")
   assert.equal(numeroWhatsApp("123"), null)
   assert.equal(momentoSalida("2027-01-10", "24:00"), null)
+})
+
+test("una hora que no está escrita en el correo no crea la reserva", async () => {
+  recibir("h1", completa, { hora: "" })
+  recibir("h2", { ...completa, hora: "19:00", cliente: "Otra" }, { hora: "7 pm" })
+  recibir("h3", { ...completa, hora: "08:00", cliente: "Tercera" }, { hora: "18:00" })
+  await trabajar(env, TARDE)
+  assert.equal(correo("h1").motivo, "La hora no está clara en el correo.")
+  assert.equal(correo("h2").estado, "reservado")
+  assert.equal(correo("h3").estado, "revisar")
+})
+
+test("si OpenRouter no responde, lee el correo con el modelo de respaldo", async () => {
+  fallar.add("openrouter.ai")
+  env.AI = { run: async () => ({ response: { ...completa, notas: "null" } }) }
+  recibir("f1", completa)
+  assert.deepEqual(await trabajar(env, TARDE), [])
+  assert.equal(correo("f1").estado, "reservado")
+  assert.equal(JSON.parse(correo("f1").datos).notas, null)
 })

@@ -24,31 +24,29 @@ const instrucciones = [
   "Never extract passport or card numbers.",
 ].join(" ")
 
-const cadena = (valor, limite) =>
-  typeof valor === "string" && valor.trim() ? valor.trim().slice(0, limite) : null
+const esquema = {
+  type: "object",
+  properties: propiedades,
+  required: Object.keys(propiedades),
+  additionalProperties: false,
+}
 
-/** `null` es una respuesta que no se pudo usar. Si el servicio falla, lanza para reintentar. */
-export async function leerReserva(env, correo) {
+const cadena = (valor, limite) =>
+  typeof valor === "string" && valor.trim() && !/^\s*null\s*$/i.test(valor) ? valor.trim().slice(0, limite) : null
+
+async function preguntarOpenRouter(env, messages) {
   const respuesta = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: env.MODELO_IA,
-      messages: [
-        { role: "system", content: instrucciones },
-        { role: "user", content: JSON.stringify({ asunto: correo.asunto, correo: correo.cuerpo }) },
-      ],
+      messages,
       response_format: {
         type: "json_schema",
         json_schema: {
           name: "reserva",
           strict: true,
-          schema: {
-            type: "object",
-            properties: propiedades,
-            required: Object.keys(propiedades),
-            additionalProperties: false,
-          },
+          schema: esquema,
         },
       },
       provider: { require_parameters: true, data_collection: "deny", zdr: true },
@@ -60,10 +58,37 @@ export async function leerReserva(env, correo) {
     const { error } = await respuesta.json().catch(() => ({}))
     throw new Error(`OpenRouter HTTP ${respuesta.status} ${String(error?.message ?? "").slice(0, 200)}`.trim())
   }
-  const contenido = (await respuesta.json()).choices?.[0]?.message?.content
+  return (await respuesta.json()).choices?.[0]?.message?.content
+}
+
+/** El modelo de Cloudflare que Epic ya usa de respaldo cuando OpenRouter no responde. */
+async function preguntarCloudflare(env, messages) {
+  const { response } = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    messages,
+    response_format: { type: "json_schema", json_schema: esquema },
+    max_tokens: 1000,
+    temperature: 0,
+  })
+  return response
+}
+
+/** `null` es una respuesta que no se pudo usar. Si ningún servicio responde, lanza para reintentar. */
+export async function leerReserva(env, correo) {
+  const messages = [
+    { role: "system", content: instrucciones },
+    { role: "user", content: JSON.stringify({ asunto: correo.asunto, correo: correo.cuerpo }) },
+  ]
+  let contenido
+  try {
+    contenido = await preguntarOpenRouter(env, messages)
+  } catch (error) {
+    if (!env.AI) throw error
+    console.warn(JSON.stringify({ evento: "agente:respaldo", error: String(error) }))
+    contenido = await preguntarCloudflare(env, messages)
+  }
   let datos
   try {
-    datos = JSON.parse(contenido)
+    datos = typeof contenido === "string" ? JSON.parse(contenido) : contenido
   } catch {
     return null
   }

@@ -40,6 +40,14 @@ async function repetida(env, datos, tour) {
   return Boolean(fila)
 }
 
+/** Que la hora esté escrita en el correo: un modelo puede inventar la que falta. */
+function horaEscrita(cuerpo, hora) {
+  const [horas, minutos] = hora.split(":")
+  const h = `(?<!\\d)0?(?:${Number(horas)}|${Number(horas) % 12 || 12})`
+  const suelta = minutos === "00" ? `|${h}\\s*[ap]\\.?\\s?m` : ""
+  return new RegExp(`${h}\\s?[:.h]\\s?${minutos}(?!\\d)${suelta}`, "i").test(cuerpo)
+}
+
 async function motivoDeRevision(env, correo, datos, tour, ahora) {
   if (!datos) return "No se pudo leer el correo."
   if (datos.tipo === "otro") return "No parece una reserva nueva."
@@ -55,6 +63,7 @@ async function motivoDeRevision(env, correo, datos, tour, ahora) {
   const salida = momentoSalida(datos.fecha, datos.hora)
   if (!salida) return "La fecha o la hora no son válidas."
   if (salida <= ahora) return "La salida ya pasó."
+  if (!horaEscrita(correo.cuerpo, datos.hora)) return "La hora no está clara en el correo."
   if (!autorizado(env, correo.remitente)) return "El remitente no está autorizado."
   if (await repetida(env, datos, tour)) return "Parece repetida: ya existe una reserva igual."
   return null

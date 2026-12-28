@@ -3,6 +3,7 @@ import { trabajar } from "./index.js"
 /** Los ajustes del agente, tomados de los que el sistema de Epic ya tiene guardados. */
 export const ajustes = (env) => ({
   DB: env.DB,
+  AI: env.AI,
   ORGANIZACION_ID: "org_epic_ops",
   // El modelo gratuito que ya usa Epic: con el otro, su clave respondió 403.
   MODELO_IA: "z-ai/glm-5.3:free",
