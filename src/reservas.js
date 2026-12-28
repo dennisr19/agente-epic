@@ -48,6 +48,18 @@ function horaEscrita(cuerpo, hora) {
   return new RegExp(`${h}\\s?[:.h]\\s?${minutos}(?!\\d)${suelta}`, "i").test(cuerpo)
 }
 
+/** Que el tour ya haya salido otras veces cerca de esa hora: el cliente la elige sin saber el horario. */
+async function horaHabitual(env, tour, hora) {
+  const minutos = (campo) => `(substr(${campo}, 1, 2) * 60 + substr(${campo}, 4, 2))`
+  const fila = await env.DB.prepare(
+    `SELECT count(*) AS veces FROM reservations WHERE organization_id = ?1 AND tour_id = ?2
+     AND status <> 'cancelled' AND abs(${minutos("time")} - ${minutos("?3")}) <= 15`,
+  )
+    .bind(env.ORGANIZACION_ID, tour.id, hora)
+    .first()
+  return fila.veces >= 2
+}
+
 async function motivoDeRevision(env, correo, datos, tour, ahora) {
   if (!datos) return "No se pudo leer el correo."
   if (datos.tipo === "otro") return "No parece una reserva nueva."
@@ -65,6 +77,7 @@ async function motivoDeRevision(env, correo, datos, tour, ahora) {
   if (salida <= ahora) return "La salida ya pasó."
   if (!horaEscrita(correo.cuerpo, datos.hora)) return "La hora no está clara en el correo."
   if (!autorizado(env, correo.remitente)) return "El remitente no está autorizado."
+  if (!(await horaHabitual(env, tour, datos.hora))) return `${tour.name} no suele salir a las ${datos.hora}.`
   if (await repetida(env, datos, tour)) return "Parece repetida: ya existe una reserva igual."
   return null
 }

@@ -47,7 +47,10 @@ INSERT INTO reservations VALUES
   ('r2','o','T10','2027-01-11','13:00','Dos',3,'t2',NULL,'Muelle',NULL,'g1',NULL,1,'confirmed'),
   ('r3','o','T11','2027-01-11','09:00','Tres',1,'t1',NULL,NULL,NULL,'g2',NULL,1,'confirmed'),
   ('r4','o','T12','2027-01-11','10:00','Cuatro',4,'t1',NULL,NULL,NULL,NULL,NULL,1,'confirmed'),
-  ('r5','o','T13','2027-01-11','10:00','Cancelada',4,'t1',NULL,NULL,NULL,'g1',NULL,1,'cancelled');`
+  ('r5','o','T13','2027-01-11','10:00','Cancelada',4,'t1',NULL,NULL,NULL,'g1',NULL,1,'cancelled'),
+  ('v1','o','X1','2026-01-05','07:40','Antes',2,'t1',NULL,NULL,NULL,NULL,NULL,0,'confirmed'),
+  ('v2','o','X2','2026-01-06','19:00','Antes',2,'t1',NULL,NULL,NULL,NULL,NULL,0,'confirmed'),
+  ('v3','o','X3','2026-01-07','19:10','Antes',2,'t1',NULL,NULL,NULL,NULL,NULL,0,'confirmed');`
 
 const TARDE = Date.parse("2027-01-10T15:00:00-06:00")
 const NOCHE = Date.parse("2027-01-10T19:05:00-06:00")
@@ -171,7 +174,7 @@ for (const [caso, [datos, extra, motivo]] of Object.entries(revision)) {
     await trabajar(env, TARDE)
     assert.equal(correo("c1").estado, "revisar")
     assert.match(correo("c1").motivo, motivo)
-    assert.equal(base.prepare("SELECT count(*) AS n FROM reservations").get().n, 5)
+    assert.equal(base.prepare("SELECT count(*) AS n FROM reservations").get().n, 8)
   })
 }
 
@@ -280,4 +283,10 @@ test("si OpenRouter no responde, lee el correo con el modelo de respaldo", async
   assert.deepEqual(await trabajar(env, TARDE), [])
   assert.equal(correo("f1").estado, "reservado")
   assert.equal(JSON.parse(correo("f1").datos).notas, null)
+})
+
+test("una hora en que el tour no suele salir pasa a revisión", async () => {
+  recibir("n1", { ...completa, hora: "15:00" }, { hora: "15:00" })
+  await trabajar(env, TARDE)
+  assert.equal(correo("n1").motivo, "Manuel Antonio no suele salir a las 15:00.")
 })
