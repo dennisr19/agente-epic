@@ -61,7 +61,11 @@ export const conAgente = (epic, panel) => ({
           "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
         },
       })
-    if (pathname.startsWith("/api/hotel/")) return atenderHotel(ajustes(env), peticion)
+    if (pathname.startsWith("/api/hotel/")) {
+      // Epic prepara su caché al atender algo suyo; sin eso, la reserva nueva no se vería en sus páginas.
+      if (peticion.method === "POST") await (await epic.fetch(new Request(new URL("/api/auth/get-session", peticion.url)), env, ctx)).arrayBuffer()
+      return atenderHotel(ajustes(env), peticion)
+    }
     if (pathname.startsWith("/api/agente/")) return atender(epic, ajustes(env), peticion, env, ctx)
     const respuesta = await epic.fetch(peticion, env, ctx)
     const esPagina = respuesta.headers.get("content-type")?.startsWith("text/html") && !pathname.startsWith("/sign-in")

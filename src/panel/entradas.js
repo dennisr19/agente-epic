@@ -45,9 +45,10 @@ export async function leerFoto(env, imagen, dia, ahora) {
   return { ...entrada, tipo: tipoPorEdad(entrada.nacimiento, dia) }
 }
 
-export const leerPasaporte = async (env, { imagen, reserva }, ahora) => ({
-  entrada: await leerFoto(env, imagen, (await buscarFila(env, reserva)).date, ahora),
-})
+export async function leerPasaporte(env, { imagen, reserva }, ahora) {
+  const fila = await buscarFila(env, reserva)
+  return { entrada: await leerFoto(env, imagen, fila.date, ahora) }
+}
 
 /** SINAC cobra tarifa de niño hasta los 12 años; se puede cambiar en la pantalla. */
 const tipoPorEdad = (nacimiento, dia) => (nacimiento && `${Number(nacimiento.slice(0, 4)) + 13}${nacimiento.slice(4)}` > dia ? "niño" : "adulto")

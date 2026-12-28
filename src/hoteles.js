@@ -6,7 +6,7 @@ import { refrescar } from "./refrescar.js"
 import { escaparHtml, simplificar, sinDocumentos } from "./texto.js"
 import { enCostaRica, fechaLegible, momentoSalida, sumarDias } from "./tiempo.js"
 
-const DIA = 86_400_000
+const UN_DIA = 86_400_000
 const MAXIMO_DIARIO = 60
 const PRONTO = 12 * 60 * 60 * 1000
 const GRUPO_GRANDE = 15
@@ -98,7 +98,7 @@ async function verHotel(env, enlace) {
   return { hotel: enlace.hotel, reservas: results.map(comoVa) }
 }
 
-const monto = (valor) => {
+const leerMonto = (valor) => {
   const numero = Number(String(valor ?? "").replace(/[$\s]/g, "").replace(",", ".") || 0)
   if (!Number.isFinite(numero) || numero < 0 || numero > 5000) throw new Aviso("Revisa el precio y el depósito.")
   return Math.round(numero * 100)
@@ -106,7 +106,7 @@ const monto = (valor) => {
 
 /** Los pasajeros con pasaporte van a las entradas del parque; de los demás queda el nombre en la nota. */
 function leerPasajeros(crudos) {
-  const filas = (Array.isArray(crudos) ? crudos : []).slice(0, 60).map((uno) => ({ ...uno, nombre: linea(uno?.nombre, 160), pasaporte: String(uno?.pasaporte ?? "").trim() }))
+  const filas = (Array.isArray(crudos) ? crudos : []).slice(0, 60).map((uno) => ({ ...uno, nombre: limpio(uno?.nombre, 160), pasaporte: String(uno?.pasaporte ?? "").trim() }))
   const edad = ({ edad: escrita }) => (/^\d{1,3}$/.test(String(escrita ?? "").trim()) ? Number(escrita) : null)
   return {
     // SINAC cobra tarifa de niño hasta los 12 años.
@@ -116,25 +116,25 @@ function leerPasajeros(crudos) {
   }
 }
 
-const linea = (valor, maximo) => sinDocumentos(valor).replace(/\s+/g, " ").trim().slice(0, maximo)
+const limpio = (valor, maximo) => sinDocumentos(valor).replace(/\s+/g, " ").trim().slice(0, maximo)
 
 /** Lo que envía un recepcionista entra de una vez en Epic y le avisa al dueño. */
 async function reservar(env, enlace, cuerpo, ahora) {
-  const cliente = linea(cuerpo.cliente, 120)
-  const recepcionista = linea(cuerpo.recepcionista, 60)
+  const cliente = limpio(cuerpo.cliente, 120)
+  const recepcionista = limpio(cuerpo.recepcionista, 60)
   const personas = Number(cuerpo.personas)
   const tour = (await toursDe(env, enlace.hotel_id)).find(({ id }) => id === cuerpo.tour)
   if (!tour) throw new Aviso("Escoge un tour.")
   const salida = momentoSalida(String(cuerpo.fecha), String(cuerpo.hora))
   if (!salida) throw new Aviso("Escoge la fecha y la hora.")
   if (salida <= ahora) throw new Aviso("Esa salida ya pasó.")
-  if (salida > ahora + 400 * DIA) throw new Aviso("Revisa el año de la fecha.")
+  if (salida > ahora + 400 * UN_DIA) throw new Aviso("Revisa el año de la fecha.")
   if (cliente.length < 2) throw new Aviso("Escribe el nombre del huésped.")
   if (!Number.isInteger(personas) || personas < 1 || personas > 60) throw new Aviso("¿Cuántas personas van?")
   if (recepcionista.length < 2) throw new Aviso("Escribe tu nombre, para saber quién la envió.")
   if (!/^[a-f0-9-]{36}$/.test(cuerpo.envio ?? "")) throw new Aviso("Vuelve a abrir el enlace e inténtalo otra vez.")
-  const precio = cuerpo.precio === undefined ? tour.precio * 100 : monto(cuerpo.precio)
-  const deposito = monto(cuerpo.deposito)
+  const precio = cuerpo.precio === undefined ? tour.precio * 100 : leerMonto(cuerpo.precio)
+  const deposito = leerMonto(cuerpo.deposito)
   if (deposito > precio) throw new Aviso("El depósito por persona no puede ser mayor que el precio.")
   const { entradas, edades, sinPasaporte } = leerPasajeros(cuerpo.pasajeros)
   const id = `res_hotel_${cuerpo.envio}`
@@ -148,17 +148,17 @@ async function reservar(env, enlace, cuerpo, ahora) {
   if (previas.some((fila) => fila.id === id)) return verHotel(env, enlace)
   const igual = previas.find((fila) => fila.status !== "cancelled" && fila.date === cuerpo.fecha && simplificar(fila.customer_name) === simplificar(cliente))
   if (igual) throw new Aviso(`${igual.customer_name} ya tiene ese tour ese día (${igual.code}).`)
-  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM agente_pedidos WHERE codigo = ? AND enviado_en > ?").bind(enlace.codigo, ahora - DIA).first()
+  const { n } = await env.DB.prepare("SELECT count(*) AS n FROM agente_pedidos WHERE codigo = ? AND enviado_en > ?").bind(enlace.codigo, ahora - UN_DIA).first()
   if (n >= MAXIMO_DIARIO) throw new Aviso("Hoy ya se enviaron muchas reservas desde este enlace. Escríbele a Epic.")
 
-  const habitacion = linea(cuerpo.habitacion, 40)
+  const habitacion = limpio(cuerpo.habitacion, 40)
   const nota = [
     `Enviada por ${recepcionista} desde el enlace de ${enlace.hotel}.`,
     habitacion && `Habitación: ${habitacion}.`,
-    cuerpo.telefono && `Teléfono: ${linea(cuerpo.telefono, 40)}.`,
+    cuerpo.telefono && `Teléfono: ${limpio(cuerpo.telefono, 40)}.`,
     edades.length && `Edades: ${edades.join(", ")}.`,
     sinPasaporte.length && entradas.length && `Falta el pasaporte de ${sinPasaporte.join(", ")}.`,
-    linea(cuerpo.nota, 500),
+    limpio(cuerpo.nota, 500),
   ].filter(Boolean).join(" ")
   const aviso = [
     salida - ahora < PRONTO && "Sale en menos de 12 horas.",
@@ -232,11 +232,11 @@ export const pedidosNuevos = async (env) =>
     "SELECT count(*) AS n FROM agente_pedidos p JOIN reservations r ON r.id = p.reserva_id WHERE p.recibido_en IS NULL AND r.status <> 'cancelled'",
   ).first()).n
 
-const LETRAS = "abcdefghjkmnpqrstuvwxyz23456789"
+const SIGNOS = "abcdefghjkmnpqrstuvwxyz23456789"
 /** 14 letras al azar, sin las que se confunden: el código es la llave del enlace. */
 const nuevoEnlace = () => {
   let codigo = ""
-  while (codigo.length < 14) for (const byte of crypto.getRandomValues(new Uint8Array(20))) if (byte < 248 && codigo.length < 14) codigo += LETRAS[byte % LETRAS.length]
+  while (codigo.length < 14) for (const byte of crypto.getRandomValues(new Uint8Array(20))) if (byte < 248 && codigo.length < 14) codigo += SIGNOS[byte % SIGNOS.length]
   return codigo
 }
 
@@ -270,21 +270,21 @@ async function leerFotoHotel(env, enlace, { foto, fecha }, ahora) {
   return { pasajero: await leerFoto(env, foto, momentoSalida(String(fecha), "12:00") ? fecha : hoy, ahora) }
 }
 
-const json = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
+const responder = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
 
 /** La única puerta sin sesión de Epic: el código del enlace solo da acceso a lo de ese hotel. */
 export async function atenderHotel(env, peticion, ahora = Date.now()) {
   const url = new URL(peticion.url)
   const enlace = await buscarEnlace(env, url.pathname.split("/").at(-1))
-  if (!enlace) return json({ error: "Este enlace ya no funciona. Pídele uno nuevo a Epic." }, 404)
+  if (!enlace) return responder({ error: "Este enlace ya no funciona. Pídele uno nuevo a Epic." }, 404)
   try {
-    if (peticion.method === "GET") return json({ ...(await verHotel(env, enlace)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
-    if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return json({ error: "No permitido" }, 403)
+    if (peticion.method === "GET") return responder({ ...(await verHotel(env, enlace)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
+    if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
-    return json(await (cuerpo.foto ? leerFotoHotel : reservar)(env, enlace, cuerpo, ahora))
+    return responder(await (cuerpo.foto ? leerFotoHotel : reservar)(env, enlace, cuerpo, ahora))
   } catch (error) {
-    if (error instanceof Aviso) return json({ aviso: error.message })
+    if (error instanceof Aviso) return responder({ aviso: error.message })
     console.error(JSON.stringify({ evento: "hotel:falla", error: String(error?.stack ?? error).slice(0, 800) }))
-    return json({ error: "No se pudo enviar. Inténtalo otra vez." }, 500)
+    return responder({ error: "No se pudo enviar. Inténtalo otra vez." }, 500)
   }
 }

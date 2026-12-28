@@ -119,7 +119,7 @@ function armarDia(catalogos, historia, filas, cargas) {
   })
 }
 
-const opciones = (catalogos, tipo) =>
+const asignables = (catalogos, tipo) =>
   catalogos[tipo].filter(({ id, active }) => active && !sinAsignar(catalogos, tipo, id)).map(({ id, name }) => ({ id, nombre: name }))
 
 export async function verOperacion(env, catalogos, fechaPedida, ahora) {
@@ -127,7 +127,7 @@ export async function verOperacion(env, catalogos, fechaPedida, ahora) {
   const fecha = fechaPedida && momentoSalida(fechaPedida, "12:00") ? fechaPedida : sumarDias(hoy, 1)
   const historia = (await leerReservas(env, sumarDias(fecha, -DIAS_DE_HISTORIA), fecha)).filter(({ status }) => status !== "cancelled")
   const salidas = armarDia(catalogos, historia.filter(({ date }) => date < fecha), historia.filter(({ date }) => date === fecha), new Map())
-  return { fecha, salidas, guias: opciones(catalogos, "guia"), choferes: opciones(catalogos, "chofer") }
+  return { fecha, salidas, guias: asignables(catalogos, "guia"), choferes: asignables(catalogos, "chofer") }
 }
 
 /** Un guía propuesto para cada salida próxima que no tiene, sin choques y repartidas entre todos. */
@@ -142,7 +142,7 @@ export async function verReparto(env, catalogos, ahora) {
       .filter(({ hora, asignado }) => !asignado && !(hora && momentoSalida(fecha, hora) <= ahora))
     return salidas.length ? [{ fecha, salidas }] : []
   })
-  return { hoy, dias, guias: opciones(catalogos, "guia") }
+  return { hoy, dias, guias: asignables(catalogos, "guia") }
 }
 
 /** Cambia guías y choferes de las filas dadas. El botón es la aprobación, y se puede deshacer. */
