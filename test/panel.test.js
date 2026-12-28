@@ -5,6 +5,7 @@ import { beforeEach, test } from "node:test"
 import { atender, ejecutar } from "../src/panel/api.js"
 import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
+import { completarPagos } from "../src/panel/cuentas.js"
 import { guardarOperacion, verOperacion } from "../src/panel/operacion.js"
 import { normalizarHora } from "../src/panel/valores.js"
 import { d1 } from "./d1.js"
@@ -202,4 +203,26 @@ test("si varias reservas tienen el mismo nombre, hay que marcar cuál", async ()
   const { propuesta } = await cambiar("cambiar_reservas", { filtro: { cliente: "juan" }, campos: campos({ estado: "cancelled" }) })
   assert.deepEqual(propuesta.operaciones.map(({ elegir }) => elegir), [true, true])
   await assert.rejects(aprobar(env, { id: propuesta.id, incluidos: [] }, YO, AHORA), /No elegiste/)
+})
+
+test("un nombre suelto es la persona y no sus equipos", async () => {
+  const { propuesta } = await cambiar("regla_pago", { catalogo: "guia", nombre: "Cesar", campos: campos({ modo: "salida", valor: 50 }) })
+  assert.equal(propuesta.operaciones[0].titulo, "Pago a César Ríos")
+  const equipo = await cambiar("regla_pago", { catalogo: "guia", nombre: "Cesar & Conejo", campos: campos({ modo: "salida", valor: 80 }) })
+  assert.equal(equipo.propuesta.operaciones[0].titulo, "Pago a Cesar & Conejo")
+})
+
+test("completa de quién es el pago y qué período se pidió", () => {
+  const deuda = completarPagos(catalogos, { intencion: "deuda", catalogo: null, desde: null }, "¿Cuánta comisión se debe este mes?", AHORA)
+  assert.deepEqual([deuda.catalogo, deuda.desde], ["agente", "2027-01-01"])
+  const regla = (nombre, texto) =>
+    completarPagos(catalogos, { intencion: "cambiar", cambios: [{ accion: "regla_pago", nombre }] }, texto, AHORA).cambios[0].catalogo
+  assert.equal(regla("Los Altos", "Los Altos gana 10%"), "agente")
+  assert.equal(regla("Jorge", "a Jorge 50 por salida"), "guia")
+  assert.equal(regla("César", "a César 50 por salida"), null)
+})
+
+test("sin ninguna regla de pago no dice que se deben cero dólares", async () => {
+  const { bloques } = await pedir({ intencion: "deuda" })
+  for (const { texto } of bloques) assert.doesNotMatch(texto, /\$0/)
 })

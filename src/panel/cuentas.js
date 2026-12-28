@@ -96,6 +96,22 @@ function buscarPersonas(catalogos, tipo, nombre) {
   return [...new Set([...personas.filter(({ name }) => !name.includes("&")), ...equipos])]
 }
 
+/** Lo que el modelo suele dejar sin decir de un pago: si es de un guía o de un agente, y qué es "este mes". */
+export function completarPagos(catalogos, plan, texto, ahora) {
+  const dicho = /comisi[oó]n/i.test(texto) ? "agente" : /\bgu[ií]as?\b/i.test(texto) ? "guia" : null
+  const deQuien = (nombre) => {
+    const posibles = ["guia", "agente"].filter((tipo) => nombre && parecidos(catalogos[tipo], nombre).length)
+    return posibles.length === 1 ? posibles[0] : null
+  }
+  if (plan.intencion === "deuda") {
+    plan.catalogo ??= dicho
+    if (/\beste mes\b/i.test(texto)) plan.desde ??= `${enCostaRica(ahora).fecha.slice(0, 7)}-01`
+  }
+  for (const cambio of Array.isArray(plan.cambios) ? plan.cambios : [])
+    if (["regla_pago", "marcar_pago"].includes(cambio?.accion)) cambio.catalogo ??= dicho ?? deQuien(cambio.nombre)
+  return plan
+}
+
 /** Cuánto se debe, en dólares y sin inventar: lo que no tiene regla de pago se dice aparte. */
 export async function cuentas(env, catalogos, { persona, tipo, desde, hasta }, ahora) {
   const { fecha: hoy } = enCostaRica(ahora)
@@ -164,7 +180,9 @@ function totales(catalogos, reglas, tipos, pendientes, periodo) {
         texto: !lista.length
           ? `No hay nada pendiente de pago a ${aQuien} ${periodo}.`
           : [
-              `A los ${aQuien} se les deben ${dolares(debe)} ${periodo}.`,
+              faltan === lista.reduce((suma, { salidas }) => suma + salidas, 0)
+                ? `Todavía no puedo darte el total que se les debe a los ${aQuien} ${periodo}: Epic no guarda cuánto se les paga. Dímelo una sola vez, por ejemplo: ${tipo === "guia" ? "\"A todos los guías les pagamos 50 dólares por salida\"" : `"${lista[0].nombre} gana 10% de comisión"`}.`
+                : `A los ${aQuien} se les deben ${dolares(debe)} ${periodo}.`,
               faltan && `Faltan ${plural(faltan, "salida")} por sumar, porque no sé cuánto se paga por ellas.`,
             ]
               .filter(Boolean)

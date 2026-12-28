@@ -110,6 +110,9 @@ export function resolver(catalogos, tipo, texto, { inactivos = false } = {}) {
   const filas = catalogos[tipo].filter(({ active }) => inactivos || active)
   const hallados = parecidos(filas, texto)
   if (hallados.length === 1) return hallados[0]
+  // "César" es la persona, no los equipos donde también sale su nombre.
+  const personas = hallados.filter(({ name }) => !name.includes("&"))
+  if (personas.length === 1 && !texto.includes("&")) return personas[0]
   if (!hallados.length) throw new Aviso(`No encontré ningún ${nombre} llamado "${texto}" en Epic.`)
   throw new Aviso(
     `Hay varios con el nombre "${texto}". ¿Cuál es?`,

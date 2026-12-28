@@ -1,7 +1,7 @@
 import { enCostaRica, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
-import { cuentas, ranking, resumen } from "./cuentas.js"
+import { completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { guardarOperacion, mensajes, verOperacion } from "./operacion.js"
 import { planear } from "./plan.js"
 import { buscarReservas, tablaReservas } from "./reservas.js"
@@ -98,7 +98,7 @@ const rutas = {
     const conversacion = leerConversacion(cuerpo.mensajes)
     let plan
     try {
-      plan = await planear(env, catalogos, conversacion, ahora)
+      plan = completarPagos(catalogos, await planear(env, catalogos, conversacion, ahora), conversacion.at(-1).content, ahora)
     } catch {
       throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
     }
@@ -130,11 +130,9 @@ const rutas = {
   "GET hoy": ({ env, catalogos, ahora }) => resumen(env, catalogos, {}, ahora),
   async "GET correos"({ env }) {
     const { results } = await env.DB.prepare(
-      `SELECT body AS texto, received_at AS recibido FROM reception_messages
-       WHERE organization_id = ? AND channel = 'gmail' ORDER BY received_at DESC LIMIT 8`,
-    )
-      .bind(env.ORGANIZACION_ID)
-      .all()
+      `SELECT asunto || char(10) || cuerpo AS texto, recibido_en AS recibido FROM agente_correos
+       WHERE estado <> 'descartado' ORDER BY recibido_en DESC LIMIT 8`,
+    ).all()
     return { correos: results }
   },
 }
