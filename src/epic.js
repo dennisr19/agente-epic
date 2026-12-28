@@ -4,7 +4,8 @@ import { trabajar } from "./index.js"
 export const ajustes = (env) => ({
   DB: env.DB,
   ORGANIZACION_ID: "org_epic_ops",
-  MODELO_IA: "anthropic/claude-haiku-5.5",
+  // El modelo gratuito que ya usa Epic: con el otro, su clave respondió 403.
+  MODELO_IA: "z-ai/glm-5.3:free",
   REMITENTES: "epicadventurescr.com",
   HORA_GUIAS: "19:00",
   CORREO_DESDE: env.RESEND_FROM,

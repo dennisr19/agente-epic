@@ -51,12 +51,15 @@ export async function leerReserva(env, correo) {
           },
         },
       },
-      provider: { require_parameters: true, data_collection: "deny" },
-      max_tokens: 1000,
+      provider: { require_parameters: true, data_collection: "deny", zdr: true },
+      max_tokens: 4000,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   })
-  if (!respuesta.ok) throw new Error(`OpenRouter HTTP ${respuesta.status}`)
+  if (!respuesta.ok) {
+    const { error } = await respuesta.json().catch(() => ({}))
+    throw new Error(`OpenRouter HTTP ${respuesta.status} ${String(error?.message ?? "").slice(0, 200)}`.trim())
+  }
   const contenido = (await respuesta.json()).choices?.[0]?.message?.content
   let datos
   try {
