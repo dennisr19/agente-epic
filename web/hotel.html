@@ -241,12 +241,12 @@ const FOTOS = [
   [/rainmaker/i, "c1e5144f551145a18c7fdf108dea30c2abca0ba3-2048x1365"],
   [/nauyaca|catarata/i, "40d390d468f0d2bb8799f2b051613f12d2f8ace1-1200x1600"],
   [/ballena|catamar/i, "14eec08d5c571fa97b834fac9534b4c9f9bd9d18-1600x1068"],
-  [/manuel antonio.*privado|privado.*manuel antonio/i, "bd96c481239422266036333fb78f9c4b84f91ea1-1600x2400"],
+  [/manuel antonio.*privado|privado.*manuel antonio/i, "33772813c0f7a939eaea112183ceb836115ce90d-1600x1067"],
   [/manuel antonio.*tiquetes/i, "c8979f272dde5fc335c50eb81ed31c3a02f643c1-1600x1200"],
   [/manuel antonio/i, "439066460a21cfde5304b838a5a24912d375eafa-3936x2624"],
 ]
 function foto(tour, ancho, alto) {
-  const archivo = FOTOS.find(([patron]) => patron.test(tour ?? ""))?.[1] ?? "c55723330caac8b9e2365400a152a6b5f5b67032-1600x1067"
+  const archivo = FOTOS.find(([patron]) => patron.test(tour ?? ""))?.[1] ?? "5c1d0dd97d72dcf2068af3c019841bbd7035d161-800x800"
   return Object.assign(new Image(), { alt: "", decoding: "async", onerror: ({ target }) => target.remove(), src: `https://cdn.sanity.io/images/65tupkcz/production/${archivo}.jpg?auto=format&fit=crop&q=70&w=${ancho}&h=${alto}` })
 }
 const cara = (nombre, clase = "") => nodo("span", "cara " + clase, nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join(""))
@@ -303,7 +303,7 @@ const dolares = (monto) => "$" + monto.toLocaleString("en-US", { minimumFraction
 const numero = (nombre) => Number(campos[nombre].value.replace(/[$\s]/g, "").replace(",", ".")) || 0
 const cuantos = () => Math.min(60, Math.max(1, parseInt(campos.personas.value) || 1))
 /** El boleto se llena mientras escriben: es lo mismo que recibe Epic. */
-function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio, depositos, saldo, quien: nombre, codigo }) {
+function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio, deposito, saldo, quien: nombre, codigo }) {
   const datos = (clase, filas) => {
     const lista = nodo("dl", clase)
     lista.append(...filas.filter(Boolean).map(([titulo, valor, suya]) => { const fila = nodo("div", suya); fila.append(nodo("dt", "", titulo), nodo("dd", "", valor)); return fila }))
@@ -314,7 +314,7 @@ function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio
   caja.replaceChildren(portada,
     datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? hora12(hora) : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && ["Habitación", habitacion], codigo && ["Código", codigo]]),
     nodo("div", "corte"),
-    datos("cuenta", [precio !== undefined && ["Precio por persona", dolares(precio), depositos > 0 ? "" : "total"], depositos > 0 && ["Depósito a la habitación", dolares(depositos)], saldo !== null && (depositos > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
+    datos("cuenta", [precio !== undefined && ["Precio por persona", dolares(precio), deposito > 0 ? "" : "total"], deposito > 0 && ["Depósito por persona", dolares(deposito)], saldo !== null && (deposito > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
   if (nombre) caja.append(firma(codigo ? "Enviada por" : "La envía", nombre))
 }
 function pintarBoleto() {
@@ -322,7 +322,7 @@ function pintarBoleto() {
   const tour = tours.find(({ id }) => id === elegido.tour)?.nombre
   $("corto").textContent = tour ?? "Nueva reserva"
   $("cuando").textContent = [elegido.fecha && new Date(elegido.fecha + "T12:00:00Z").toLocaleDateString("es-CR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }), elegido.hora && hora12(elegido.hora)].filter(Boolean).join(", ") || "Escoge tour, día y hora"
-  boleto($("resumen"), { ...elegido, tour, precio, cliente: campos.cliente.value.trim(), personas, habitacion: campos.habitacion.value.trim(), depositos: deposito * personas, saldo: (precio - deposito) * personas, quien })
+  boleto($("resumen"), { ...elegido, tour, precio, cliente: campos.cliente.value.trim(), personas, habitacion: campos.habitacion.value.trim(), deposito, saldo: (precio - deposito) * personas, quien })
 }
 /** Una fila por persona. La primera es el huésped, salvo que ya tenga otro nombre. */
 function pintarPasajeros() {
@@ -405,7 +405,7 @@ function pintarListo() {
   sello.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#1a2405" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
   cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", cancelada ? "Epic no puede con esta" : recibida ? "¡Recibida!" : "¡Reserva enviada!"),
     nodo("p", "tenue", cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} ya la tiene. Puedes avisarle al huésped.` : `Gracias, ${quien}. Aquí mismo verás cuando Epic la reciba.`))
-  boleto(papel, { ...reserva, depositos: 0, quien: reserva.recepcionista })
+  boleto(papel, { ...reserva, deposito: 0, quien: reserva.recepcionista })
   pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Esperando a Epic"))
   papel.append(pasos)
   botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
