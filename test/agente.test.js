@@ -290,3 +290,9 @@ test("una hora en que el tour no suele salir pasa a revisión", async () => {
   await trabajar(env, TARDE)
   assert.equal(correo("n1").motivo, "Manuel Antonio no suele salir a las 15:00.")
 })
+
+test("reconoce los nombres de los tours del formulario en español", async () => {
+  recibir("e1", { ...completa, tours: ["Caminata Guiada por el Parque Nacional Manuel Antonio"] })
+  await trabajar(env, TARDE)
+  assert.equal(correo("e1").estado, "reservado")
+})
