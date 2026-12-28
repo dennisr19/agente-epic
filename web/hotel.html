@@ -2,98 +2,206 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Reservas Epic Adventures</title>
 <meta property="og:title" content="Reservas Epic Adventures">
 <meta property="og:description" content="Reserva un tour y mira cómo va cada reserva de tu hotel.">
+<meta property="og:image" content="https://cdn.sanity.io/images/65tupkcz/production/439066460a21cfde5304b838a5a24912d375eafa-3936x2624.jpg?w=1200&h=630&fit=crop">
 <meta name="apple-mobile-web-app-title" content="Epic Tours">
-<meta name="theme-color" content="#155f41">
+<meta name="theme-color" content="#0c0a09">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..900&display=swap">
 <style>
-:root { --fondo: #f2f5f3; --hoja: #fff; --tinta: #17251e; --tenue: #56665d; --linea: #d9e1dc; --verde: #1a7a52; --oscuro: #155f41; --suave: #e4f1e9; --alerta: #8a4b00; --mal: #b3261e; }
-* { box-sizing: border-box; margin: 0; }
-body { background: var(--fondo); color: var(--tinta); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+:root { color-scheme: dark; --noche: #0c0a09; --carta: #1a1715; --alta: #26211e; --linea: #3b3531; --tinta: #fafaf9; --tenue: #b8b0a9; --lima: #bbf451; --menta: #2ee6a6; --ambar: #ffc53d; --mal: #ff9a8f; }
+* { box-sizing: border-box; margin: 0; min-width: 0; }
+body { background: var(--noche); color: var(--tinta); font: 16px/1.45 Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
 button, input, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 3px solid #7cc7a3; outline-offset: 2px; }
-header { background: var(--oscuro); color: #fff; padding: 20px 16px 0; }
-header > div, main { max-width: 620px; margin: 0 auto; }
-h1 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; }
-header p { opacity: .85; font-size: 15px; }
-nav { display: flex; gap: 4px; margin-top: 16px; }
-nav button { flex: 1; min-height: 48px; border: 0; border-radius: 12px 12px 0 0; background: none; color: #fff; font-weight: 600; }
-nav button[aria-selected=true] { background: var(--fondo); color: var(--tinta); }
-main { padding: 20px 16px 40px; }
-form, .lista { display: grid; gap: 22px; }
-fieldset { border: 0; padding: 0; min-width: 0; }
-legend, .rotulo { font-weight: 700; padding: 0; margin-bottom: 8px; display: block; }
-.opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.fila { display: flex; flex-wrap: wrap; gap: 8px; }
-.opcion { min-height: 50px; padding: 10px 14px; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); font-weight: 600; text-align: left; line-height: 1.25; }
-.fila .opcion { text-align: center; }
-.opcion[aria-pressed=true] { background: var(--verde); border-color: var(--verde); color: #fff; }
-input, textarea { width: 100%; min-height: 50px; padding: 12px 14px; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); }
-input[type=date], input[type=time] { width: auto; flex: 1; min-width: 130px; -webkit-appearance: none; appearance: none; }
-textarea { min-height: 84px; resize: vertical; }
-.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.pasos { display: flex; align-items: center; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--hoja); min-height: 50px; }
-.pasos button { width: 50px; min-height: 48px; border: 0; background: none; font-size: 24px; color: var(--verde); }
-.pasos input { border: 0; text-align: center; font-weight: 700; padding: 0; min-height: 46px; -moz-appearance: textfield; }
-dl { margin: 12px 0 8px; }
-dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
-dl div:last-child { font-weight: 700; font-size: 18px; border-top: 1.5px solid var(--linea); padding-top: 8px; margin-top: 4px; }
-dd { margin: 0; font-variant-numeric: tabular-nums; }
-#leer { width: 100%; margin: 10px 0; text-align: center; color: var(--oscuro); border-color: var(--verde); }
-.pasajero { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; padding: 12px 0; border-top: 1px solid var(--linea); }
-.pasajero input:first-of-type, .pasajero p { grid-column: 1 / -1; }
-.pasajero p { color: var(--alerta); font-size: 15px; }
-.enviar { min-height: 56px; border: 0; border-radius: 14px; background: var(--verde); color: #fff; font-weight: 700; font-size: 18px; }
-.enviar:disabled { opacity: .6; }
-.tenue { color: var(--tenue); font-size: 15px; }
-.falla { color: var(--mal); font-weight: 600; }
-.lista { gap: 12px; }
-.lista h2 { font-size: 17px; margin-top: 8px; }
-.lista h2::first-letter { text-transform: uppercase; }
-article { background: var(--hoja); border: 1.5px solid var(--linea); border-radius: 14px; padding: 14px 16px; display: grid; gap: 2px; }
-article.nueva { border-color: var(--verde); }
-article strong { font-size: 17px; }
-.estado { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--linea); font-weight: 600; font-size: 15px; color: var(--oscuro); }
-.estado::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-.enviada { color: var(--alerta); }
-.enviada::before { background: none; border: 2.5px solid currentColor; }
-.cancelada { color: var(--mal); }
+button { cursor: pointer; border: 0; background: none; }
+img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:focus-visible { outline: 3px solid var(--lima); outline-offset: 3px; }
 [hidden] { display: none !important; }
+h1 { font-size: clamp(40px, 9vw, 68px); font-weight: 900; line-height: 1; letter-spacing: -.035em; text-wrap: balance; }
+h2 { font-size: 22px; font-weight: 800; letter-spacing: -.015em; line-height: 1.15; }
+.ancho { max-width: 1120px; margin: 0 auto; padding-inline: max(18px, env(safe-area-inset-left)); }
+.portada { position: relative; isolation: isolate; background: linear-gradient(160deg, #17443a, #0c0a09 75%); }
+.portada > img { position: absolute; inset: 0; z-index: -2; }
+.portada::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(12 10 9 / .55), rgb(12 10 9 / .3) 35%, var(--noche)); }
+.barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 16px; }
+.marca { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; }
+.marca svg { width: 38px; height: 38px; flex: none; }
+.quien { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 5px 16px 5px 5px; border-radius: 99px; background: rgb(12 10 9 / .62); border: 1px solid rgb(255 255 255 / .22); text-align: left; line-height: 1.15; }
+.quien b { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+.quien small { font-size: 13px; color: var(--lima); font-weight: 600; }
+.cara { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--lima); color: #1a2405; font-weight: 800; font-size: 15px; }
+.cara.chica { width: 26px; height: 26px; font-size: 11px; }
+.saludo { padding-block: clamp(56px, 13vw, 120px) 22px; display: grid; gap: 10px; }
+.saludo p { font-size: 19px; font-weight: 600; text-shadow: 0 1px 12px rgb(0 0 0 / .6); }
+.cifras { display: flex; flex-wrap: wrap; gap: 6px 26px; font-weight: 600; margin-top: 8px; }
+.cifras b { font-size: 26px; font-weight: 800; margin-right: 6px; font-variant-numeric: tabular-nums; }
+nav { display: flex; gap: 6px; max-width: 460px; padding: 5px; border-radius: 99px; background: var(--alta); }
+nav button { flex: 1; min-height: 48px; border-radius: 99px; font-weight: 700; color: var(--tenue); white-space: nowrap; }
+nav button[aria-selected=true] { background: var(--lima); color: #1a2405; }
+main { padding-block: 24px 130px; }
+#nueva { display: grid; gap: 34px; }
+fieldset { border: 0; padding: 0; }
+fieldset > h2, .campos > h2 { margin-bottom: 14px; }
+.falta > h2, .falta .rotulo { color: var(--ambar); }
+.tours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tour { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 1 / 1.05; border-radius: 20px; background: linear-gradient(150deg, #1f5c4a, #14302a); text-align: left; padding: 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; transition: transform .2s, box-shadow .2s; }
+.tour > img { position: absolute; inset: 0; z-index: -2; transition: transform .5s; }
+.tour::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(12 10 9 / .05) 25%, rgb(12 10 9 / .9)); }
+.tour b { font-size: 17px; font-weight: 800; line-height: 1.15; }
+.tour span { font-size: 14px; font-weight: 600; color: #e7e2dd; }
+.tour:active { transform: scale(.97); }
+.tour[aria-pressed=true] { box-shadow: 0 0 0 4px var(--lima); }
+.tour[aria-pressed=true] > img { transform: scale(1.07); }
+.tour[aria-pressed=true]::after { content: "✓"; position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--lima); color: #1a2405; font-weight: 900; }
+.suave { min-height: 48px; padding: 0 20px; border-radius: 99px; background: var(--alta); font-weight: 700; }
+.tours + .suave { width: 100%; margin-top: 12px; }
+.calendario { max-width: 460px; padding: 14px; border-radius: 24px; background: var(--carta); border: 1px solid var(--linea); }
+.mes { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mes b { font-size: 18px; font-weight: 800; }
+.mes b::first-letter { text-transform: uppercase; }
+.mes button { width: 48px; height: 48px; border-radius: 50%; background: var(--alta); font-size: 24px; line-height: 1; }
+.mes button:disabled { opacity: .3; cursor: default; }
+.dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.dias span { color: var(--tenue); font-size: 14px; font-weight: 600; padding-block: 6px; }
+.dia { min-height: 46px; border-radius: 14px; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
+.dia:disabled { color: #6b645e; font-weight: 500; cursor: default; }
+.dia:not(:disabled):hover { background: var(--alta); }
+.dia.hoy { box-shadow: inset 0 0 0 2px var(--lima); }
+.atajos { margin-bottom: 12px; }
+.fila { display: flex; flex-wrap: wrap; gap: 9px; }
+.opcion { min-height: 52px; padding: 0 20px; border-radius: 99px; border: 1.5px solid var(--linea); background: var(--carta); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dia[aria-pressed=true], .dia[aria-pressed=true]:hover, .opcion[aria-pressed=true] { background: var(--lima); border-color: var(--lima); color: #1a2405; }
+.otra { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--tenue); font-weight: 600; }
+.otra input { width: auto; flex: 1; max-width: 220px; }
+input, textarea { width: 100%; min-height: 54px; padding: 13px 16px; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
+input:focus, textarea:focus { border-color: var(--lima); outline: 0; }
+input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; }
+::placeholder { color: #8f8780; }
+textarea { min-height: 92px; resize: vertical; display: block; }
+.campos { display: grid; gap: 16px; }
+.campos > h2 { margin-bottom: 0; }
+.rotulo { font-weight: 700; margin-bottom: 7px; display: block; }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.pasos { display: flex; align-items: center; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
+.pasos button { flex: none; width: 48px; min-height: 51px; font-size: 26px; font-weight: 700; color: var(--lima); }
+.pasos input { border: 0; background: none; text-align: center; font-weight: 800; font-size: 20px; padding: 0; min-height: 51px; }
+#leer { width: 100%; margin: 14px 0; border-style: dashed; border-color: var(--lima); color: var(--lima); min-height: 60px; }
+.pasajero { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; padding: 14px 0; border-top: 1px solid var(--linea); }
+.pasajero input:first-of-type, .pasajero p { grid-column: 1 / -1; }
+.pasajero p { color: var(--ambar); }
+.tenue { color: var(--tenue); font-size: 15px; }
+.falla { color: var(--mal); font-weight: 700; }
+.fuerte { min-height: 56px; padding: 6px 24px; line-height: 1.15; border-radius: 99px; background: var(--lima); color: #1a2405; font-weight: 800; font-size: 17px; }
+.fuerte:disabled { opacity: .55; }
+.boleto { overflow: hidden; border-radius: 26px; background: var(--carta); border: 1px solid var(--linea); }
+.boleto .foto { position: relative; isolation: isolate; height: 168px; background: linear-gradient(150deg, #1f5c4a, #14302a); display: flex; align-items: flex-end; padding: 18px 20px; }
+.boleto .foto > img { position: absolute; inset: 0; z-index: -2; }
+.boleto .foto::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 20%, rgb(12 10 9 / .85)); }
+.boleto .foto b { font-size: 24px; font-weight: 900; line-height: 1.08; letter-spacing: -.02em; }
+.boleto dl { padding: 18px 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.boleto dt { color: var(--tenue); font-size: 14px; }
+.boleto dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.corte { position: relative; border-top: 2px dashed var(--linea); }
+.corte::before, .corte::after { content: ""; position: absolute; top: -12px; width: 24px; height: 24px; border-radius: 50%; background: var(--noche); }
+.corte::before { left: -13px; } .corte::after { right: -13px; }
+.boleto .cuenta { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.cuenta div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cuenta .total dt { color: var(--tinta); font-weight: 700; font-size: 16px; }
+.cuenta .total dd { font-size: 30px; font-weight: 900; color: var(--lima); letter-spacing: -.02em; }
+.firma { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.boleto > .firma { padding: 0 20px 18px; }
+.vista .enviar { width: 100%; margin-top: 14px; }
+.vista #resumen + * { margin-top: 12px; }
+.fija { position: fixed; inset: auto 0 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); background: rgb(12 10 9 / .94); border-top: 1px solid var(--linea); }
+.fija small { display: block; color: var(--tenue); font-size: 14px; }
+.fija b, .fija small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fija b { display: block; font-weight: 800; }
+.fija .enviar { flex: none; }
+.fija small::first-letter { text-transform: uppercase; }
+.lista { display: grid; gap: 14px; }
+.lista h2 { margin-top: 14px; }
+.lista h2::first-letter { text-transform: uppercase; }
+article { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 16px; background: var(--carta); border: 1px solid var(--linea); border-radius: 22px; padding: 14px; }
+article > .mini { grid-row: span 2; width: 84px; height: 100px; border-radius: 14px; overflow: hidden; background: linear-gradient(150deg, #1f5c4a, #14302a); }
+article strong { display: block; font-size: 19px; font-weight: 800; line-height: 1.2; }
+article .hora { color: var(--lima); font-weight: 800; font-variant-numeric: tabular-nums; }
+article > .pie { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--linea); }
+.estado { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--menta); }
+.estado::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.estado.enviada { color: var(--ambar); }
+.estado.enviada::before { animation: late 1.6s infinite; }
+.estado.cancelada { color: var(--mal); }
+.pasillo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 20px 20px; font-weight: 700; font-size: 15px; }
+.pasillo span { padding-top: 10px; border-top: 5px solid var(--linea); color: var(--tenue); }
+.pasillo .hecho { border-color: var(--menta); color: var(--tinta); }
+.pasillo .espera { border-color: var(--ambar); color: var(--ambar); animation: late 1.6s infinite; }
+.pasillo .no { border-color: var(--mal); color: var(--mal); }
+#listo { max-width: 460px; margin: 0 auto; display: grid; gap: 18px; }
+#listo > div:first-child { text-align: center; display: grid; gap: 8px; justify-items: center; }
+#listo h2 { font-size: 34px; font-weight: 900; letter-spacing: -.03em; }
+#listo .fila > * { flex: 1 1 160px; }
+.sello { width: 84px; height: 84px; border-radius: 50%; background: var(--lima); display: grid; place-items: center; animation: brota .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.sello svg { width: 44px; stroke-dasharray: 40; animation: traza .5s .3s both; }
+#entrada { max-width: 460px; display: grid; gap: 18px; }
+#entrada h2 { font-size: 32px; font-weight: 900; letter-spacing: -.03em; margin-bottom: 8px; }
+#entrada .opcion { display: flex; align-items: center; gap: 10px; padding: 0 20px 0 7px; }
+#entrada form { display: grid; gap: 12px; }
+@keyframes late { 50% { opacity: .45; } }
+@keyframes brota { from { transform: scale(0); } }
+@keyframes traza { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+@media (min-width: 700px) { .tours { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tour { aspect-ratio: 1.15; } #resultado { grid-template-columns: repeat(2, minmax(0, 1fr)); } #resultado > :is(h2, p) { grid-column: 1 / -1; } }
+@media (min-width: 960px) { #nueva { grid-template-columns: minmax(0, 1fr) 360px; gap: 48px; align-items: start; } .vista { position: sticky; top: 24px; } .fija { display: none; } main { padding-bottom: 64px; } }
+@media (max-width: 959px) { .vista .enviar { display: none; } .vista #aviso { padding-bottom: 8px; } }
+@media (max-width: 420px) { .marca span { display: none; } .quien b { max-width: 52vw; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<header><div><h1 id="hotel">Reservas Epic Adventures</h1><p id="saludo">Abriendo…</p>
-<nav role="tablist" hidden><button type="button" role="tab" id="ir-nueva" aria-selected="true">Nueva reserva</button><button type="button" role="tab" id="ir-lista" aria-selected="false">Reservas del hotel</button></nav></div></header>
-<main>
-<form id="nueva" hidden novalidate>
-  <fieldset><legend>Tour</legend><div class="opciones" id="tours"></div></fieldset>
-  <fieldset><legend>Fecha</legend><div class="fila" id="fechas"></div></fieldset>
-  <fieldset><legend>Hora de recogida</legend><div class="fila" id="horas"><p class="tenue">Escoge primero el tour.</p></div></fieldset>
-  <label><span class="rotulo">Nombre del huésped</span><input name="cliente" maxlength="120" autocomplete="off" autocapitalize="words"></label>
-  <div class="dos">
-    <div><label class="rotulo" for="personas">Personas</label><div class="pasos"><button type="button" aria-label="Quitar una persona">−</button><input id="personas" name="personas" type="text" inputmode="numeric" value="2"><button type="button" aria-label="Agregar una persona">+</button></div></div>
-    <label><span class="rotulo">Habitación</span><input name="habitacion" maxlength="40" autocomplete="off"></label>
+<header class="portada"><div class="ancho">
+  <div class="barra">
+    <div class="marca"><svg viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="19" cy="19" r="19" fill="#bbf451"/><circle cx="19" cy="19" r="10" stroke="#1a2405" stroke-width="2"/><path d="m23.5 14.5-2.700 6.300-6.300 2.700 2.700-6.300z" stroke="#1a2405" stroke-width="2" stroke-linejoin="round"/></svg><span>Epic Adventures</span></div>
+    <button type="button" class="quien" id="quien" hidden></button>
   </div>
-  <fieldset><legend>Precio en dólares</legend>
-    <div class="dos"><label><span class="tenue">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
-    <label><span class="tenue">Depósito por persona, cargado a la habitación</span><input name="deposito" inputmode="decimal" autocomplete="off"></label></div>
-    <dl id="total"></dl>
-    <p class="tenue">El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
-  </fieldset>
-  <fieldset id="pasaportes" hidden><legend>Pasaportes</legend><p class="tenue">El parque los pide para comprar la entrada. La foto no se guarda.</p>
-    <input type="file" id="fotos" accept="image/*" multiple hidden><button type="button" class="opcion" id="leer">Llenar con fotos de los pasaportes</button>
-    <p class="tenue" id="leyendo" role="status" hidden></p>
-    <div id="pasajeros"></div>
-  </fieldset>
-  <label><span class="rotulo">Teléfono del huésped, si lo tienes</span><input name="telefono" type="tel" maxlength="40" autocomplete="off"></label>
-  <label><span class="rotulo">Notas</span><textarea name="nota" maxlength="500" placeholder="Alergias, punto de recogida, peticiones"></textarea></label>
-  <label><span class="rotulo">Contacto en recepción</span><input name="recepcionista" maxlength="60" autocomplete="name" placeholder="Tu nombre"></label>
-  <p id="aviso" class="falla" role="alert" hidden></p>
-  <button class="enviar">Enviar reserva</button>
+  <div class="saludo"><h1 id="hotel">Epic Adventures</h1><p id="saludo">Abriendo…</p><div class="cifras" id="cifras"></div></div>
+  <nav role="tablist" hidden><button type="button" role="tab" id="ir-nueva" aria-selected="true">Nueva reserva</button><button type="button" role="tab" id="ir-lista" aria-selected="false">Reservas del hotel</button></nav>
+</div></header>
+<main class="ancho">
+<section id="entrada" hidden>
+  <div><h2>¿Quién está en recepción?</h2><p class="tenue">Tu nombre sale en cada reserva que envíes.</p></div>
+  <div class="fila" id="conocidos"></div>
+  <form id="nombrarse"><label><span class="rotulo">Tu nombre</span><input id="nombre" maxlength="60" autocomplete="name" autocapitalize="words"></label><p class="falla" id="sin-nombre" role="alert" hidden>Escribe tu nombre para continuar.</p><button class="fuerte">Entrar</button></form>
+</section>
+<form id="nueva" hidden novalidate>
+  <div class="campos" style="gap:34px">
+    <fieldset id="paso-tour"><h2>¿Qué tour quieren hacer?</h2><div class="tours" id="tours"></div><button type="button" class="suave" id="todos"></button></fieldset>
+    <fieldset id="paso-fecha"><h2>¿Qué día?</h2><div class="fila atajos" id="fechas"></div><div class="calendario"><div class="mes"><button type="button" id="mes-antes" aria-label="Mes anterior">‹</button><b id="mes" aria-live="polite"></b><button type="button" id="mes-despues" aria-label="Mes siguiente">›</button></div><div class="dias" id="dias"></div></div></fieldset>
+    <fieldset id="paso-hora"><h2>Hora de recogida</h2><div class="fila" id="horas"></div><label class="otra">Otra hora <input type="time" id="otra-hora"></label></fieldset>
+    <div class="campos" id="paso-cliente"><h2>El huésped</h2>
+      <label><span class="rotulo">Nombre completo</span><input name="cliente" maxlength="120" autocomplete="off" autocapitalize="words"></label>
+      <div class="dos">
+        <div><label class="rotulo" for="personas">Personas</label><div class="pasos"><button type="button" aria-label="Quitar una persona">−</button><input id="personas" name="personas" type="text" inputmode="numeric" value="2"><button type="button" aria-label="Agregar una persona">+</button></div></div>
+        <label><span class="rotulo">Habitación</span><input name="habitacion" maxlength="40" autocomplete="off"></label>
+      </div>
+    </div>
+    <fieldset id="pasaportes" hidden><h2>Pasaportes</h2><p class="tenue">El parque los pide para comprar la entrada. La foto no se guarda.</p>
+      <input type="file" id="fotos" accept="image/*" multiple hidden><button type="button" class="opcion" id="leer">Llenar con fotos de los pasaportes</button>
+      <p class="tenue" id="leyendo" role="status" hidden></p>
+      <div id="pasajeros"></div>
+    </fieldset>
+    <div class="campos"><h2>Precio en dólares</h2>
+      <div class="dos"><label><span class="rotulo">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
+      <label><span class="rotulo">Depósito por persona</span><input name="deposito" inputmode="decimal" autocomplete="off"></label></div>
+      <p class="tenue">El depósito se carga a la habitación. El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
+    </div>
+    <label><span class="rotulo">Notas</span><textarea name="nota" maxlength="500" placeholder="Alergias, punto de recogida, peticiones"></textarea></label>
+  </div>
+  <aside class="vista"><div class="boleto" id="resumen"></div><p id="aviso" class="falla" role="alert" hidden></p><button class="fuerte enviar">Enviar reserva</button></aside>
+  <div class="fija"><div><b id="corto"></b><small id="cuando"></small></div><button class="fuerte enviar">Enviar reserva</button></div>
 </form>
+<section id="listo" hidden></section>
 <section id="reservas" class="lista" hidden></section>
 </main>
 <script>
@@ -102,11 +210,13 @@ const nodo = (etiqueta, clase, texto) => Object.assign(document.createElement(et
 const ruta = "/api/hotel/" + location.pathname.split("/").pop()
 const formulario = $("nueva"), campos = formulario.elements
 const elegido = { tour: null, fecha: null, hora: null }
-let tours = [], reservas = [], hoy = "", envio = crypto.randomUUID(), pasajeros = [], ultima = null, buscado = "", anteriores = false
+let tours = [], reservas = [], hoy = "", envio = crypto.randomUUID(), pasajeros = [], ultima = null, buscado = "", filtro = "proximas", quien = "", verTodos = false, anterior = null
 
 const mover = (fecha, dias) => new Date(Date.parse(fecha + "T12:00:00Z") + dias * 864e5).toISOString().slice(0, 10)
 const larga = (fecha) => fecha === hoy ? "Hoy" : fecha === mover(hoy, 1) ? "Mañana"
   : new Date(fecha + "T12:00:00Z").toLocaleDateString("es-CR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC", ...(fecha.slice(0, 4) !== hoy.slice(0, 4) && { year: "numeric" }) })
+const suma = (lista, clave) => lista.reduce((total, uno) => total + uno[clave], 0)
+const contar = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`
 const hora12 = (hora) => hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "a. m." : "p. m."}` : "Hora por confirmar"
 
 async function pedir(cuerpo) {
@@ -121,28 +231,98 @@ async function pedir(cuerpo) {
   return datos
 }
 
-/** Botones de una sola opción, con un campo libre al final cuando hace falta. */
+/** Las fotos de los tours son las de la página de Epic. Sin internet para la foto, queda el fondo verde. */
+const FOTOS = [
+  [/noct.*(mangl|bote)|(mangl|bote).*noct/i, "57886c5b575a601b3f0a44c7535eda8385a70a76-1200x1600"],
+  [/noct/i, "e64a6ff04b338755c4e34133e341caa3d7b6c3d0-669x446"],
+  [/sea kayak|kayak.*mar\b/i, "dfb9c47f26fe59dd69c9605fb8ef885431abb92b-1600x900"],
+  [/kayak/i, "1819dde474cf5ef55514a2a6f3fb42d2b1672549-2048x1365"],
+  [/mangl|bote/i, "c93e2c1582a9ca3478d211d5c473456d738e618f-6720x4480"],
+  [/rainmaker/i, "c1e5144f551145a18c7fdf108dea30c2abca0ba3-2048x1365"],
+  [/nauyaca|catarata/i, "40d390d468f0d2bb8799f2b051613f12d2f8ace1-1200x1600"],
+  [/ballena|catamar/i, "14eec08d5c571fa97b834fac9534b4c9f9bd9d18-1600x1068"],
+  [/manuel antonio.*privado|privado.*manuel antonio/i, "bd96c481239422266036333fb78f9c4b84f91ea1-1600x2400"],
+  [/manuel antonio.*tiquetes/i, "c8979f272dde5fc335c50eb81ed31c3a02f643c1-1600x1200"],
+  [/manuel antonio/i, "439066460a21cfde5304b838a5a24912d375eafa-3936x2624"],
+]
+function foto(tour, ancho, alto) {
+  const archivo = FOTOS.find(([patron]) => patron.test(tour ?? ""))?.[1] ?? "c55723330caac8b9e2365400a152a6b5f5b67032-1600x1067"
+  return Object.assign(new Image(), { alt: "", decoding: "async", onerror: ({ target }) => target.remove(), src: `https://cdn.sanity.io/images/65tupkcz/production/${archivo}.jpg?auto=format&fit=crop&q=70&w=${ancho}&h=${alto}` })
+}
+const cara = (nombre, clase = "") => nodo("span", "cara " + clase, nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join(""))
+const firma = (texto, nombre) => { const caja = nodo("span", "firma"); caja.append(cara(nombre, "chica"), nodo("span", "", `${texto} ${nombre}`)); return caja }
+
+/** Botones de una sola opción. El campo libre sirve para lo que no está entre ellos. */
 function escoger(caja, clave, opciones, libre) {
   const marcar = () => {
     for (const boton of caja.querySelectorAll("button")) boton.setAttribute("aria-pressed", boton.value === elegido[clave])
-    if (libre && opciones.some(([valor]) => valor === elegido[clave])) libre.value = ""
+    pintarBoleto()
   }
-  const botones = opciones.map(([valor, texto]) => {
-    const boton = Object.assign(nodo("button", "opcion", texto), { type: "button", value: valor })
-    boton.onclick = () => { elegido[clave] = valor; marcar(); if (clave === "tour") elegirTour() }
+  caja.replaceChildren(...opciones.map(([valor, clase, ...dentro]) => {
+    const boton = Object.assign(nodo("button", clase), { type: "button", value: valor })
+    boton.append(...dentro)
+    boton.onclick = () => { elegido[clave] = valor; if (libre) libre.value = ""; marcar(); if (clave === "tour") elegirTour() }
     return boton
-  })
-  if (libre) libre.oninput = () => { elegido[clave] = libre.value || null; for (const boton of botones) boton.setAttribute("aria-pressed", "false") }
-  caja.replaceChildren(...botones, ...(libre ? [libre] : []))
+  }))
+  if (libre) libre.oninput = () => { elegido[clave] = libre.value || null; marcar() }
   marcar()
+}
+function pintarTours() {
+  const visibles = verTodos ? tours : tours.slice(0, 6)
+  escoger($("tours"), "tour", visibles.map((tour) => [tour.id, "tour", foto(tour.nombre, 480, 500), nodo("b", "", tour.nombre), nodo("span", "", tour.precio ? `$${tour.precio} por persona` : "Precio por confirmar")]))
+  $("todos").hidden = visibles.length === tours.length
+  $("todos").textContent = `Ver los ${tours.length} tours`
+}
+$("todos").onclick = () => { verTodos = true; pintarTours() }
+/** Un mes completo, de lunes a domingo. Se puede reservar hasta con un año. */
+let mes = ""
+function pintarFechas() {
+  const [ano, numeroMes] = mes.split("-").map(Number)
+  const primero = new Date(Date.UTC(ano, numeroMes - 1, 1, 12)), tope = mover(hoy, 365)
+  const cambiarMes = (salto) => { mes = new Date(Date.UTC(ano, numeroMes - 1 + salto, 1, 12)).toISOString().slice(0, 7); pintarFechas() }
+  const elegir = (fecha) => { elegido.fecha = fecha; mes = fecha.slice(0, 7); $("paso-fecha").classList.remove("falta"); pintarFechas(); pintarBoleto() }
+  const boton = (fecha, clase, texto) => {
+    const uno = Object.assign(nodo("button", clase, texto), { type: "button", ariaLabel: larga(fecha), disabled: fecha < hoy || fecha > tope, onclick: () => elegir(fecha) })
+    uno.setAttribute("aria-pressed", fecha === elegido.fecha)
+    return uno
+  }
+  $("mes").textContent = primero.toLocaleDateString("es-CR", { month: "long", year: "numeric", timeZone: "UTC" }).replace(" de ", " ")
+  $("mes-antes").disabled = mes <= hoy.slice(0, 7)
+  $("mes-despues").disabled = mes >= tope.slice(0, 7)
+  $("mes-antes").onclick = () => cambiarMes(-1)
+  $("mes-despues").onclick = () => cambiarMes(1)
+  $("fechas").replaceChildren(boton(hoy, "opcion", "Hoy"), boton(mover(hoy, 1), "opcion", "Mañana"))
+  $("dias").replaceChildren(...["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"].map((dia) => nodo("span", "", dia)),
+    ...Array.from({ length: new Date(Date.UTC(ano, numeroMes, 0)).getUTCDate() }, (_, i) => {
+      const fecha = `${mes}-${String(i + 1).padStart(2, "0")}`, uno = boton(fecha, fecha === hoy ? "dia hoy" : "dia", String(i + 1))
+      if (!i) uno.style.gridColumnStart = (primero.getUTCDay() + 6) % 7 + 1
+      return uno
+    }))
 }
 const dolares = (monto) => "$" + monto.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const numero = (nombre) => Number(campos[nombre].value.replace(/[$\s]/g, "").replace(",", ".")) || 0
 const cuantos = () => Math.min(60, Math.max(1, parseInt(campos.personas.value) || 1))
-function pintarTotal() {
-  const linea = (nombre, monto) => { const caja = nodo("div"); caja.append(nodo("dt", "", nombre), nodo("dd", "", dolares(monto))); return caja }
+/** El boleto se llena mientras escriben: es lo mismo que recibe Epic. */
+function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio, depositos, saldo, quien: nombre, codigo }) {
+  const datos = (clase, filas) => {
+    const lista = nodo("dl", clase)
+    lista.append(...filas.filter(Boolean).map(([titulo, valor, suya]) => { const fila = nodo("div", suya); fila.append(nodo("dt", "", titulo), nodo("dd", "", valor)); return fila }))
+    return lista
+  }
+  const portada = nodo("div", "foto")
+  portada.append(foto(tour, 760, 340), nodo("b", "", tour ?? "Tu próxima aventura"))
+  caja.replaceChildren(portada,
+    datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? hora12(hora) : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && ["Habitación", habitacion], codigo && ["Código", codigo]]),
+    nodo("div", "corte"),
+    datos("cuenta", [precio !== undefined && ["Precio por persona", dolares(precio), depositos > 0 ? "" : "total"], depositos > 0 && ["Depósito a la habitación", dolares(depositos)], saldo !== null && (depositos > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
+  if (nombre) caja.append(firma(codigo ? "Enviada por" : "La envía", nombre))
+}
+function pintarBoleto() {
   const [precio, deposito, personas] = [numero("precio"), numero("deposito"), cuantos()]
-  $("total").replaceChildren(...(deposito ? [linea("Depósito a la habitación", deposito * personas), linea("Saldo por persona", precio - deposito)] : []), linea("Total que se le paga a Epic", (precio - deposito) * personas))
+  const tour = tours.find(({ id }) => id === elegido.tour)?.nombre
+  $("corto").textContent = tour ?? "Nueva reserva"
+  $("cuando").textContent = [elegido.fecha && new Date(elegido.fecha + "T12:00:00Z").toLocaleDateString("es-CR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }), elegido.hora && hora12(elegido.hora)].filter(Boolean).join(", ") || "Escoge tour, día y hora"
+  boleto($("resumen"), { ...elegido, tour, precio, cliente: campos.cliente.value.trim(), personas, habitacion: campos.habitacion.value.trim(), depositos: deposito * personas, saldo: (precio - deposito) * personas, quien })
 }
 /** Una fila por persona. La primera es el huésped, salvo que ya tenga otro nombre. */
 function pintarPasajeros() {
@@ -162,25 +342,27 @@ function elegirTour() {
   campos.deposito.value = tour.deposito ? tour.deposito.toFixed(2) : ""
   $("pasaportes").hidden = !tour.parque
   pintarHoras()
-  pintarTotal()
+  pintarBoleto()
 }
 function pintarHoras() {
   const horas = tours.find(({ id }) => id === elegido.tour)?.horas ?? []
-  if (!horas.includes(elegido.hora)) elegido.hora = horas.length === 1 ? horas[0] : null
-  escoger($("horas"), "hora", horas.map((hora) => [hora, hora12(hora)]), Object.assign(nodo("input"), { type: "time", ariaLabel: "Otra hora" }))
+  if (!$("otra-hora").value && !horas.includes(elegido.hora)) elegido.hora = horas.length === 1 ? horas[0] : null
+  escoger($("horas"), "hora", horas.map((hora) => [hora, "opcion", hora12(hora)]), $("otra-hora"))
+  if (!elegido.tour) $("horas").append(nodo("p", "tenue", "Escoge un tour y te muestro sus horas."))
 }
 function limpiar() {
   Object.assign(elegido, { tour: null, fecha: null, hora: null })
-  for (const nombre of ["cliente", "habitacion", "telefono", "nota", "precio", "deposito"]) campos[nombre].value = ""
+  for (const nombre of ["cliente", "habitacion", "nota", "precio", "deposito"]) campos[nombre].value = ""
   campos.personas.value = 2
   pasajeros = []
   $("pasaportes").hidden = $("leyendo").hidden = true
-  pintarPasajeros()
-  pintarTotal()
+  $("otra-hora").value = ""
+  mes = hoy.slice(0, 7)
   envio = crypto.randomUUID()
-  escoger($("tours"), "tour", tours.map(({ id, nombre }) => [id, nombre]))
-  escoger($("fechas"), "fecha", [[hoy, "Hoy"], [mover(hoy, 1), "Mañana"]], Object.assign(nodo("input"), { type: "date", min: hoy, ariaLabel: "Otra fecha" }))
-  $("horas").replaceChildren(nodo("p", "tenue", "Escoge primero el tour."))
+  pintarPasajeros()
+  pintarTours()
+  pintarFechas()
+  pintarHoras()
 }
 
 const ESTADO = {
@@ -189,46 +371,134 @@ const ESTADO = {
   confirmada: () => "Confirmada",
   cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
 }
+/** El mensaje que el recepcionista le pasa al huésped cuando Epic ya tiene la reserva. */
+function paraHuesped({ cliente, tour, fecha, hora, personas, saldo, codigo }) {
+  const dia = new Date(fecha + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })
+  return [`Hi ${cliente}! Your tour with Epic Adventures is booked.`, "", `Tour: ${tour ?? "To be confirmed"}`, `Date: ${dia}`, `Pick-up: ${hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "AM" : "PM"}` : "to be confirmed"}, ${$("hotel").textContent}`, `Guests: ${personas}`,
+    ...(saldo ? [`Balance per person: ${dolares(saldo / personas)} (13% tax not included)`] : []), "", "You can cancel up to 24 hours before.", `Reservation ${codigo}`].join("\n")
+}
+function compartir(reserva) {
+  const texto = paraHuesped(reserva)
+  if (navigator.share) navigator.share({ text: texto }).catch(() => {})
+  else open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank", "noopener")
+}
+const avisable = (reserva) => ["recibida", "confirmada"].includes(reserva.estado) && reserva.fecha >= hoy
+const botonHuesped = (reserva) => Object.assign(nodo("button", "suave", "Enviar al huésped"), { type: "button", onclick: () => compartir(reserva) })
+
 function ficha(reserva) {
-  const caja = nodo("article", reserva.id === ultima ? "nueva" : "")
-  caja.append(nodo("strong", "", `${hora12(reserva.hora)}, ${reserva.cliente}`),
-    nodo("span", "", `${reserva.tour ?? "Tour por confirmar"}, ${reserva.personas} ${reserva.personas === 1 ? "persona" : "personas"}`),
-    ...(reserva.saldo !== null ? [nodo("span", "", `Se le paga a Epic ${dolares(reserva.saldo)}`)] : []),
-    nodo("span", "tenue", [reserva.codigo, reserva.habitacion && `habitación ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.recepcionista && `la envió ${reserva.recepcionista}`].filter(Boolean).join(", ")),
-    nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
+  const caja = nodo("article"), mini = nodo("div", "mini"), centro = nodo("div"), pie = nodo("div", "pie")
+  mini.append(foto(reserva.tour, 200, 240))
+  centro.append(nodo("span", "hora", hora12(reserva.hora)), nodo("strong", "", reserva.cliente), nodo("span", "", reserva.tour ?? "Tour por confirmar"),
+    nodo("p", "tenue", [contar(reserva.personas, "persona", "personas"), reserva.habitacion && `habitación ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.codigo].filter(Boolean).join(", ")))
+  pie.append(nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
+  if (reserva.recepcionista) pie.append(firma("Enviada por", reserva.recepcionista))
+  if (avisable(reserva)) pie.append(botonHuesped(reserva))
+  caja.append(mini, centro, pie)
   return caja
 }
+/** Después de enviar: el boleto con su código, y el aviso en vivo de que Epic la recibió. */
+function pintarListo() {
+  const reserva = reservas.find(({ id }) => id === ultima)
+  if (!reserva) return mostrar("reservas")
+  const cabeza = nodo("div"), papel = nodo("div", "boleto"), pasos = nodo("div", "pasillo"), botones = nodo("div", "fila"), sello = nodo("div", "sello")
+  const cancelada = reserva.estado === "cancelada", recibida = reserva.estado === "recibida"
+  sello.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#1a2405" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+  cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", cancelada ? "Epic no puede con esta" : recibida ? "¡Recibida!" : "¡Reserva enviada!"),
+    nodo("p", "tenue", cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} ya la tiene. Puedes avisarle al huésped.` : `Gracias, ${quien}. Aquí mismo verás cuando Epic la reciba.`))
+  boleto(papel, { ...reserva, depositos: 0, quien: reserva.recepcionista })
+  pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Esperando a Epic"))
+  papel.append(pasos)
+  botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
+  botones.append(avisable(reserva) ? botonHuesped(reserva) : Object.assign(nodo("button", "suave", "Ver todas"), { type: "button", onclick: () => mostrar("reservas") }))
+  botones.append(Object.assign(nodo("button", "suave", "Otro huésped"), { type: "button", onclick: () => mostrar("nueva") }))
+  $("listo").replaceChildren(cabeza, papel, botones)
+}
+/** Quien se queda varios días reserva varios tours: el huésped no se vuelve a escribir. */
+function repetir() {
+  for (const [clave, valor] of Object.entries(anterior.campos)) campos[clave].value = valor
+  pasajeros = anterior.pasajeros
+  mes = anterior.fecha.slice(0, 7)
+  pintarFechas()
+  pintarPasajeros()
+  pintarBoleto()
+  mostrar("nueva")
+  $("paso-tour").scrollIntoView()
+}
 const buscar = Object.assign(nodo("input"), { type: "search", placeholder: "Buscar por huésped o código", ariaLabel: "Buscar una reserva", oninput: () => { buscado = buscar.value.toLowerCase(); pintarReservas() } })
-const cuales = nodo("div", "fila"), resultado = nodo("div", "lista")
+const cuales = nodo("div", "fila"), resultado = Object.assign(nodo("div", "lista"), { id: "resultado" })
 $("reservas").append(cuales, buscar, resultado)
 function pintarReservas() {
-  cuales.replaceChildren(...[["Próximas", false], ["Anteriores", true]].map(([texto, valor]) => {
-    const boton = Object.assign(nodo("button", "opcion", texto), { type: "button", onclick: () => { anteriores = valor; pintarReservas() } })
-    boton.setAttribute("aria-pressed", anteriores === valor)
+  const FILTROS = {
+    proximas: ["Próximas", ({ fecha }) => fecha >= hoy, "No hay reservas próximas. Envía la primera desde Nueva reserva."],
+    mias: ["Las mías", ({ recepcionista }) => recepcionista === quien, "Todavía no has enviado reservas con este nombre."],
+    anteriores: ["Anteriores", ({ fecha }) => fecha < hoy, "Todavía no hay reservas anteriores."],
+  }
+  cuales.replaceChildren(...Object.entries(FILTROS).map(([clave, [texto]]) => {
+    const boton = Object.assign(nodo("button", "opcion", texto), { type: "button", onclick: () => { filtro = clave; pintarReservas() } })
+    boton.setAttribute("aria-pressed", filtro === clave)
     return boton
   }))
-  const visibles = reservas.filter(({ fecha, cliente, codigo }) => (buscado ? `${cliente} ${codigo}`.toLowerCase().includes(buscado) : fecha < hoy === anteriores))
-  if (!anteriores && !buscado) visibles.reverse()
+  const visibles = reservas.filter((una) => (buscado ? `${una.cliente} ${una.codigo}`.toLowerCase().includes(buscado) : FILTROS[filtro][1](una)))
+  if (filtro === "proximas" && !buscado) visibles.reverse()
   const dias = [...new Set(visibles.map(({ fecha }) => fecha))]
   resultado.replaceChildren(...dias.flatMap((dia) => [nodo("h2", "", larga(dia)), ...visibles.filter(({ fecha }) => fecha === dia).map(ficha)]))
-  if (!dias.length) resultado.append(nodo("p", "tenue", buscado ? "No hay reservas con ese nombre o código." : anteriores ? "Todavía no hay reservas anteriores." : "No hay reservas próximas. Envía la primera desde Nueva reserva."))
+  if (!dias.length) resultado.append(nodo("p", "tenue", buscado ? "No hay reservas con ese nombre o código." : FILTROS[filtro][2]))
 }
-function mostrar(lista) {
-  formulario.hidden = lista
-  $("reservas").hidden = !lista
-  $("ir-nueva").setAttribute("aria-selected", !lista)
-  $("ir-lista").setAttribute("aria-selected", lista)
-  if (lista) pintarReservas()
+function pintarCifras() {
+  const vivas = reservas.filter(({ fecha, estado }) => fecha >= hoy && estado !== "cancelada")
+  const cifra = (n, texto) => { const caja = nodo("span"); caja.append(nodo("b", "", String(n)), texto); return caja }
+  $("cifras").replaceChildren(cifra(vivas.length, vivas.length === 1 ? "reserva próxima" : "reservas próximas"), cifra(suma(vivas, "personas"), "huéspedes"))
 }
-$("ir-nueva").onclick = () => mostrar(false)
-$("ir-lista").onclick = () => { mostrar(true); refrescar() }
+let pantalla = "nueva"
+function mostrar(cual) {
+  pantalla = cual
+  for (const id of ["entrada", "nueva", "listo", "reservas"]) $(id).hidden = id !== cual
+  document.querySelector("nav").hidden = cual === "entrada"
+  $("quien").hidden = cual === "entrada"
+  $("ir-nueva").setAttribute("aria-selected", cual === "nueva")
+  $("ir-lista").setAttribute("aria-selected", cual === "reservas")
+  if (cual === "reservas") pintarReservas()
+  if (cual === "listo") pintarListo()
+}
+$("ir-nueva").onclick = () => mostrar("nueva")
+$("ir-lista").onclick = () => { mostrar("reservas"); refrescar() }
+
+/** El nombre queda en este aparato. En una computadora compartida se cambia con un toque. */
+function entrar(nombre) {
+  quien = nombre.replace(/\s+/g, " ").trim()
+  $("sin-nombre").hidden = quien.length > 1
+  if (quien.length < 2) return
+  try { localStorage.setItem("recepcionista", quien) } catch {}
+  const texto = nodo("span")
+  texto.append(nodo("b", "", quien), nodo("small", "", "Cambiar"))
+  $("quien").replaceChildren(cara(quien), texto)
+  const hora = new Date().getHours()
+  $("saludo").textContent = `${hora < 12 ? "Buenos días" : hora < 18 ? "Buenas tardes" : "Buenas noches"}, ${quien.split(" ")[0]}`
+  pintarBoleto()
+  mostrar("nueva")
+}
+function pedirNombre() {
+  const nombres = [...new Set(reservas.map(({ recepcionista }) => recepcionista).filter(Boolean))].slice(0, 8)
+  $("conocidos").hidden = !nombres.length
+  $("conocidos").replaceChildren(...nombres.map((nombre) => {
+    const boton = Object.assign(nodo("button", "opcion"), { type: "button", onclick: () => entrar(nombre) })
+    boton.append(cara(nombre), nombre)
+    return boton
+  }))
+  $("nombre").value = ""
+  $("saludo").textContent = "Reserva tours y mira cómo va cada uno"
+  mostrar("entrada")
+}
+$("quien").onclick = pedirNombre
+$("nombrarse").onsubmit = (evento) => { evento.preventDefault(); entrar($("nombre").value) }
+
 const [menos, mas] = formulario.querySelectorAll(".pasos button")
-const sumar = (cuanto) => { campos.personas.value = Math.min(60, Math.max(1, (parseInt(campos.personas.value) || 0) + cuanto)); pintarPasajeros(); pintarTotal() }
+const sumar = (cuanto) => { campos.personas.value = Math.min(60, Math.max(1, (parseInt(campos.personas.value) || 0) + cuanto)); pintarPasajeros(); pintarBoleto() }
 menos.onclick = () => sumar(-1)
 mas.onclick = () => sumar(1)
 
 campos.personas.onchange = () => sumar(0)
-campos.precio.oninput = campos.deposito.oninput = pintarTotal
+campos.precio.oninput = campos.deposito.oninput = campos.cliente.oninput = campos.habitacion.oninput = pintarBoleto
 campos.cliente.onchange = () => { if (!pasajeros[0].propio && !pasajeros[0].pasaporte) { pasajeros[0].nombre = campos.cliente.value; pintarPasajeros() } }
 
 /** Achica la foto en el teléfono: basta para leerla y sube rápido. */
@@ -241,10 +511,11 @@ async function achicar(archivo) {
 }
 $("leer").onclick = () => $("fotos").click()
 $("fotos").onchange = async () => {
-  const fotos = [...$("fotos").files], fallas = [], enviarBoton = formulario.querySelector(".enviar")
+  const fotos = [...$("fotos").files], fallas = [], botones = formulario.querySelectorAll(".enviar")
+  const trabar = (si) => { for (const boton of [$("leer"), ...botones]) boton.disabled = si }
   $("fotos").value = ""
   $("leyendo").hidden = false
-  $("leer").disabled = enviarBoton.disabled = true
+  trabar(true)
   for (const [i, foto] of fotos.entries()) {
     $("leyendo").textContent = `Leyendo ${i + 1} de ${fotos.length}…`
     try {
@@ -255,58 +526,76 @@ $("fotos").onchange = async () => {
       if (lugar < 0) { lugar = pasajeros.length; campos.personas.value = lugar + 1; pasajeros.push({}) }
       pasajeros[lugar] = { ...pasajero, edad, propio: true }
       pintarPasajeros()
-      pintarTotal()
+      pintarBoleto()
     } catch (error) {
       fallas.push(`Foto ${i + 1}: ${error.message}`)
     }
   }
   $("leyendo").textContent = fallas.join(" ") || "Listo. Compara cada dato con el pasaporte antes de enviar."
-  $("leer").disabled = enviarBoton.disabled = false
+  trabar(false)
 }
 
 const avisar = (texto) => { $("aviso").textContent = texto; $("aviso").hidden = !texto }
-formulario.oninput = formulario.onclick = ({ target }) => { if (target.className !== "enviar") avisar("") }
+/** Lleva a lo primero que falta, en vez de dejar buscarlo. */
+function loQueFalta() {
+  const faltas = [["paso-tour", elegido.tour, "Escoge un tour."], ["paso-fecha", elegido.fecha, "Escoge el día."], ["paso-hora", elegido.hora, "Escoge la hora de recogida."], ["paso-cliente", campos.cliente.value.trim().length > 1, "Escribe el nombre del huésped."]]
+  for (const [id, listo] of faltas) $(id).classList.toggle("falta", !listo)
+  const primera = faltas.find(([, listo]) => !listo)
+  if (primera) $(primera[0]).scrollIntoView({ behavior: "smooth", block: "center" })
+  return primera?.[2]
+}
+formulario.oninput = formulario.onclick = ({ target }) => { if (!target.closest(".enviar")) { avisar(""); target.closest(".falta")?.classList.remove("falta") } }
 formulario.onsubmit = async (evento) => {
   evento.preventDefault()
-  const boton = formulario.querySelector(".enviar")
-  boton.disabled = true
-  boton.textContent = "Enviando…"
+  const falta = loQueFalta()
+  if (falta) return avisar(falta)
+  const botones = formulario.querySelectorAll(".enviar")
+  const estado = (texto, trabado) => { for (const boton of botones) { boton.textContent = texto; boton.disabled = trabado } }
+  estado("Enviando…", true)
   avisar("")
   try {
-    const datos = Object.fromEntries(["cliente", "personas", "habitacion", "telefono", "nota", "recepcionista", "precio", "deposito"].map((nombre) => [nombre, campos[nombre].value]))
-    ;({ reservas } = await pedir({ ...elegido, ...datos, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
-    try { localStorage.setItem("recepcionista", datos.recepcionista) } catch {}
+    const datos = Object.fromEntries(["cliente", "personas", "habitacion", "nota", "precio", "deposito"].map((nombre) => [nombre, campos[nombre].value]))
+    ;({ reservas } = await pedir({ ...elegido, ...datos, recepcionista: quien, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
     ultima = "res_hotel_" + envio
+    anterior = { pasajeros, fecha: elegido.fecha, campos: { cliente: datos.cliente, personas: datos.personas, habitacion: datos.habitacion } }
     limpiar()
-    anteriores = false
+    pintarCifras()
+    filtro = "proximas"
     buscado = buscar.value = ""
-    mostrar(true)
-    resultado.querySelector(".nueva")?.scrollIntoView({ block: "center" })
+    mostrar("listo")
+    document.querySelector("main").scrollIntoView()
   } catch (error) {
     avisar(error.message)
+    $("aviso").scrollIntoView({ block: "center" })
   }
-  boton.disabled = false
-  boton.textContent = "Enviar reserva"
+  estado("Enviar reserva", false)
 }
 
 async function refrescar() {
   const datos = await pedir().catch(() => null)
   if (!datos) return
+  const antes = JSON.stringify(reservas)
   ;({ reservas, hoy } = datos)
-  if (!$("reservas").hidden) pintarReservas()
+  if (antes === JSON.stringify(reservas)) return
+  pintarCifras()
+  if (pantalla === "reservas") pintarReservas()
+  if (pantalla === "listo") pintarListo()
 }
-setInterval(() => document.visibilityState === "visible" && !$("reservas").hidden && refrescar(), 20000)
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && hoy && refrescar())
+const alDia = () => document.visibilityState === "visible" && hoy && ["reservas", "listo"].includes(pantalla) && refrescar()
+setInterval(alDia, 15000)
+document.addEventListener("visibilitychange", alDia)
 
 pedir().then((datos) => {
   ;({ tours, reservas, hoy } = datos)
   $("hotel").textContent = datos.hotel
   document.title = `${datos.hotel}, reservas Epic Adventures`
-  $("saludo").textContent = "Reservas con Epic Adventures"
-  try { campos.recepcionista.value = localStorage.getItem("recepcionista") ?? "" } catch {}
-  document.querySelector("nav").hidden = false
+  document.querySelector(".portada").prepend(foto("Manuel Antonio", 1800, 1000))
   limpiar()
-  mostrar(false)
+  pintarCifras()
+  let guardado = ""
+  try { guardado = localStorage.getItem("recepcionista") ?? "" } catch {}
+  if (guardado.trim().length > 1) entrar(guardado)
+  else pedirNombre()
 }).catch((error) => { $("saludo").textContent = error.message })
 </script>
 </body>
