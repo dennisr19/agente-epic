@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agente-epic",
+  "account_id": "cc75b4038a372f10b0d3d7bf2b9579cf",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "ORGANIZACION_ID": "org_epic_ops",
+    "MODELO_IA": "anthropic/claude-haiku-5.5",
+    // Dominios o direcciones cuyos correos crean reservas, separados por coma.
+    "REMITENTES": "epicadventurescr.com",
+    // Hora de Costa Rica a la que sale la operación de mañana.
+    "HORA_GUIAS": "19:00",
+    "CORREO_DESDE": "Epic Adventures <no-reply@epicadventurescr.com>"
+  },
+  // La misma base del sistema de Epic. Las migraciones de este repositorio
+  // solo crean tablas `agente_` y llevan su propio registro.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sistema-administrativo-epic",
+      "database_id": "d0f60992-45d4-4ab5-88bd-f215f150fa48",
+      "migrations_table": "agente_migraciones"
+    }
+  ],
+  "observability": { "enabled": true }
+}

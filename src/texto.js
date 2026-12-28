@@ -1,0 +1,36 @@
+const entidades = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
+
+/** El texto de un correo HTML, con un salto por bloque para no pegar etiquetas y valores. */
+export function textoDeHtml(html) {
+  return html
+    .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6]|table)>/gi, "\n")
+    .replace(/<\/t[dh]>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&#(\d{1,6});/g, (_, codigo) => String.fromCodePoint(Math.min(Number(codigo), 0x10ffff)))
+    .replace(/&([a-z]+);/gi, (igual, nombre) => entidades[nombre.toLowerCase()] ?? igual)
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n")
+    .trim()
+}
+
+export const escaparHtml = (valor) =>
+  String(valor).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+
+/** Para comparar nombres sin que importen tildes, mayúsculas ni signos. */
+export const simplificar = (valor) =>
+  valor
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase()
+
+/** Solo dígitos con código de país. Ocho dígitos se toman como un número de Costa Rica. */
+export function numeroWhatsApp(valor) {
+  const digitos = (valor ?? "").replace(/[\s()-]/g, "")
+  const local = digitos.replace(/^\+?506(?=\d{8}$)/, "")
+  if (/^[2-8]\d{7}$/.test(local)) return `506${local}`
+  if (!digitos.startsWith("+506") && /^\+[1-9]\d{7,14}$/.test(digitos)) return digitos.slice(1)
+  return null
+}

@@ -1,0 +1,263 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { DatabaseSync } from "node:sqlite"
+import { beforeEach, test } from "node:test"
+import { trabajar } from "../src/index.js"
+import { numeroWhatsApp } from "../src/texto.js"
+import { momentoSalida } from "../src/tiempo.js"
+
+/** Lo mínimo de D1 que usa el agente, sobre una base en memoria. */
+function d1(base) {
+  const prepare = (sql) => {
+    const con = (valores) => ({
+      bind: (...nuevos) => con(nuevos),
+      all: async () => ({ results: base.prepare(sql).all(...valores) }),
+      first: async () => base.prepare(sql).get(...valores) ?? null,
+      run: async () => base.prepare(sql).run(...valores),
+    })
+    return con([])
+  }
+  const batch = async (sentencias) => {
+    base.exec("BEGIN")
+    try {
+      for (const sentencia of sentencias) await sentencia.run()
+      base.exec("COMMIT")
+    } catch (error) {
+      base.exec("ROLLBACK")
+      throw error
+    }
+  }
+  return { prepare, batch }
+}
+
+const ESQUEMA = `
+CREATE TABLE tours (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE hotels (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE drivers (id TEXT, name TEXT);
+CREATE TABLE guides (id TEXT, name TEXT, phone TEXT);
+CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
+  customer_name TEXT, people INTEGER, tour_id TEXT, hotel_id TEXT, pickup_point TEXT, driver_id TEXT,
+  guide_id TEXT, note TEXT, payment_pending INTEGER, status TEXT, UNIQUE (organization_id, code));
+INSERT INTO tours VALUES ('t1', 'o', 'Manuel Antonio', 1), ('t2', 'o', 'Rainmaker', 1);
+INSERT INTO hotels VALUES ('h1', 'o', 'Los Altos', 1);
+INSERT INTO drivers VALUES ('d1', 'Chofer');
+INSERT INTO guides VALUES ('g1', 'Ana <Guía>', '8888-7777'), ('g2', 'Luis', NULL);
+INSERT INTO reservations VALUES
+  ('r1','o','T9','2027-01-11','07:30','Uno',2,'t1','h1',NULL,'d1','g1',NULL,1,'confirmed'),
+  ('r2','o','T10','2027-01-11','13:00','Dos',3,'t2',NULL,'Muelle',NULL,'g1',NULL,1,'confirmed'),
+  ('r3','o','T11','2027-01-11','09:00','Tres',1,'t1',NULL,NULL,NULL,'g2',NULL,1,'confirmed'),
+  ('r4','o','T12','2027-01-11','10:00','Cuatro',4,'t1',NULL,NULL,NULL,NULL,NULL,1,'confirmed'),
+  ('r5','o','T13','2027-01-11','10:00','Cancelada',4,'t1',NULL,NULL,NULL,'g1',NULL,1,'cancelled');`
+
+const TARDE = Date.parse("2027-01-10T15:00:00-06:00")
+const NOCHE = Date.parse("2027-01-10T19:05:00-06:00")
+const completa = {
+  tipo: "reserva",
+  tours: ["Manuel Antonio National Park Guided Walk"],
+  fecha: "2027-01-20",
+  hora: "07:30",
+  cliente: "Jane Doe",
+  personas: 2,
+  telefono: "+1 555 000 1111",
+  correo: "jane@example.com",
+  hotel: "los altos",
+  notas: null,
+}
+
+let base, env, correos, ia, enviados, fallar
+
+beforeEach(() => {
+  base = new DatabaseSync(":memory:")
+  base.exec(ESQUEMA)
+  base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
+  env = {
+    DB: d1(base),
+    ORGANIZACION_ID: "o",
+    MODELO_IA: "m",
+    REMITENTES: "epicadventurescr.com",
+    HORA_GUIAS: "19:00",
+    CORREO_DESDE: "Epic <a@b.c>",
+    CORREO_DUENO: "dueno@example.com",
+    RESEND_API_KEY: "r",
+    OPENROUTER_API_KEY: "o",
+    GMAIL_CLIENT_ID: "1",
+    GMAIL_CLIENT_SECRET: "2",
+    GMAIL_REFRESH_TOKEN: "3",
+  }
+  correos = {}
+  ia = {}
+  enviados = { resend: [], meta: [], ia: 0 }
+  fallar = new Set()
+  globalThis.fetch = async (url, opciones = {}) => {
+    const { hostname, pathname } = new URL(url)
+    if (fallar.has(hostname)) return new Response("", { status: 500 })
+    if (hostname === "oauth2.googleapis.com") return Response.json({ access_token: "t" })
+    if (hostname === "gmail.googleapis.com") {
+      const id = pathname.split("/messages/")[1]
+      if (!id) return Response.json({ messages: Object.keys(correos).map((clave) => ({ id: clave })) })
+      const { asunto = "New reservation request — Jane", de = "Web <no-reply@epicadventurescr.com>", auth = "" } = correos[id]
+      return Response.json({
+        internalDate: String(TARDE),
+        payload: {
+          mimeType: "multipart/alternative",
+          headers: [
+            { name: "Subject", value: asunto },
+            { name: "From", value: de },
+            { name: "Authentication-Results", value: auth },
+          ],
+          parts: [{ mimeType: "text/html", body: { data: Buffer.from(`<table><tr><td>Name</td><td>${id}</td></tr></table>`).toString("base64url") } }],
+        },
+      })
+    }
+    const cuerpo = JSON.parse(opciones.body)
+    if (hostname === "openrouter.ai") {
+      enviados.ia++
+      const { correo } = JSON.parse(cuerpo.messages[1].content)
+      return Response.json({ choices: [{ message: { content: JSON.stringify(ia[correo.replace("Name ", "")]) } }] })
+    }
+    if (hostname === "api.resend.com") enviados.resend.push(cuerpo)
+    else if (hostname === "graph.facebook.com") enviados.meta.push(cuerpo)
+    else throw new Error(`Destino inesperado: ${hostname}`)
+    return Response.json({})
+  }
+})
+
+const correo = (id) => base.prepare("SELECT * FROM agente_correos WHERE id = ?").get(id)
+const recibir = (id, datos, extra = {}) => {
+  correos[id] = extra
+  ia[id] = datos
+}
+
+test("un correo completo crea la reserva una sola vez", async () => {
+  recibir("a1", completa)
+  assert.deepEqual(await trabajar(env, TARDE), [])
+  await trabajar(env, TARDE + 300_000)
+  const reservas = base.prepare("SELECT * FROM reservations WHERE id LIKE 'res_agente_%'").all()
+  assert.equal(reservas.length, 1)
+  const [reserva] = reservas
+  assert.equal(reserva.code, "T14")
+  assert.equal(reserva.tour_id, "t1")
+  assert.equal(reserva.hotel_id, "h1")
+  assert.equal(reserva.people, 2)
+  assert.equal(reserva.payment_pending, 1)
+  assert.match(reserva.note, /jane@example\.com/)
+  assert.equal(correo("a1").estado, "reservado")
+  assert.equal(enviados.ia, 1)
+  assert.equal(enviados.resend.length, 0)
+})
+
+test("lo incompleto no crea reserva y avisa al dueño una vez", async () => {
+  recibir("b1", { ...completa, hora: null, personas: null })
+  await trabajar(env, TARDE)
+  await trabajar(env, TARDE + 300_000)
+  assert.equal(correo("b1").estado, "revisar")
+  assert.equal(correo("b1").motivo, "Falta: hora, cantidad de personas.")
+  assert.equal(enviados.resend.length, 1)
+  assert.equal(enviados.resend[0].to, "dueno@example.com")
+})
+
+const revision = {
+  "varios tours": [{ ...completa, tours: ["Night Walk", "Nauyaca Waterfalls"] }, {}, /varios tours/],
+  "tour desconocido": [{ ...completa, tours: ["Volcán"] }, {}, /catálogo/],
+  "salida pasada": [{ ...completa, fecha: "2027-01-02" }, {}, /ya pasó/],
+  "fecha inexistente": [{ ...completa, fecha: "2027-02-30" }, {}, /no son válidas/],
+  "remitente ajeno": [completa, { de: "x@evil-epicadventurescr.com" }, /no está autorizado/],
+  "remitente falsificado": [completa, { auth: "mx.google.com; dmarc=fail" }, /no está autorizado/],
+  "respuesta ilegible de la IA": [{ raro: true }, {}, /No se pudo leer/],
+}
+for (const [caso, [datos, extra, motivo]] of Object.entries(revision)) {
+  test(`pasa a revisión: ${caso}`, async () => {
+    recibir("c1", datos, extra)
+    await trabajar(env, TARDE)
+    assert.equal(correo("c1").estado, "revisar")
+    assert.match(correo("c1").motivo, motivo)
+    assert.equal(base.prepare("SELECT count(*) AS n FROM reservations").get().n, 5)
+  })
+}
+
+test("la misma solicitud enviada dos veces no duplica la reserva", async () => {
+  recibir("d1", completa)
+  recibir("d2", { ...completa, cliente: "JANE DOE" })
+  await trabajar(env, TARDE)
+  assert.deepEqual([correo("d1").estado, correo("d2").estado].sort(), ["reservado", "revisar"])
+})
+
+test("la publicidad y las respuestas se descartan sin avisar", async () => {
+  recibir("e1", { ...completa, tipo: "publicidad" })
+  recibir("e2", completa, { asunto: "Re: New reservation request — Jane" })
+  await trabajar(env, TARDE)
+  assert.equal(correo("e1").estado, "descartado")
+  assert.equal(correo("e2").estado, "descartado")
+  assert.equal(enviados.ia, 1)
+  assert.equal(enviados.resend.length, 0)
+})
+
+test("si la IA falla, el correo espera y entra después", async () => {
+  recibir("f1", completa)
+  fallar.add("openrouter.ai")
+  assert.deepEqual(await trabajar(env, TARDE), ["procesarCorreos"])
+  assert.equal(correo("f1").estado, "pendiente")
+  fallar.clear()
+  assert.deepEqual(await trabajar(env, TARDE + 300_000), [])
+  assert.equal(correo("f1").estado, "reservado")
+})
+
+test("si Gmail falla, la operación de la noche sale igual", async () => {
+  fallar.add("oauth2.googleapis.com")
+  assert.deepEqual(await trabajar(env, NOCHE), ["importarCorreos"])
+  assert.equal(enviados.resend.length, 1)
+})
+
+test("antes de la hora autorizada no se envía nada", async () => {
+  await trabajar(env, TARDE)
+  assert.equal(enviados.resend.length + enviados.meta.length, 0)
+})
+
+test("sin WhatsApp conectado, el dueño recibe los enlaces", async () => {
+  await trabajar(env, NOCHE)
+  await trabajar(env, NOCHE + 300_000)
+  assert.equal(enviados.meta.length, 0)
+  assert.equal(enviados.resend.length, 1)
+  const { subject, html } = enviados.resend[0]
+  assert.equal(subject, "Operación del 11/01/2027: 4 salidas, 1 sin guía")
+  assert.match(html, /https:\/\/wa\.me\/50688887777\?text=/)
+  assert.match(html, /no tiene un teléfono válido/)
+  assert.match(html, /Ana &lt;Guía&gt;/)
+  assert.doesNotMatch(html, /T13/)
+})
+
+test("con WhatsApp conectado, cada guía recibe su operación una vez", async () => {
+  Object.assign(env, { WHATSAPP_TOKEN: "t", WHATSAPP_NUMERO_ID: "1", WHATSAPP_VERSION: "v24.0", WHATSAPP_PLANTILLA: "operacion_guia" })
+  await trabajar(env, NOCHE)
+  await trabajar(env, NOCHE + 300_000)
+  assert.equal(enviados.meta.length, 1)
+  assert.equal(enviados.meta[0].to, "50688887777")
+  const [nombre, fecha, tours] = enviados.meta[0].template.components[0].parameters.map(({ text }) => text)
+  assert.equal(nombre, "Ana <Guía>")
+  assert.equal(fecha, "11/01/2027")
+  assert.equal(tours, "T9, 07:30, Manuel Antonio, 2 pax, hotel Los Altos, conductor Chofer | T10, 13:00, Rainmaker, 3 pax, recogida Muelle")
+  assert.match(enviados.resend[0].html, /Enviado por WhatsApp/)
+})
+
+test("si Meta rechaza el mensaje, no se reintenta y el dueño se entera", async () => {
+  Object.assign(env, { WHATSAPP_TOKEN: "t", WHATSAPP_NUMERO_ID: "1", WHATSAPP_VERSION: "v24.0", WHATSAPP_PLANTILLA: "operacion_guia" })
+  fallar.add("graph.facebook.com")
+  await trabajar(env, NOCHE)
+  assert.equal(base.prepare("SELECT estado FROM agente_envios").get().estado, "manual")
+  assert.match(enviados.resend[0].html, /Falta enviarlo/)
+})
+
+test("sin claves no hace nada", async () => {
+  for (const clave of Object.keys(env)) if (!["DB", "ORGANIZACION_ID", "HORA_GUIAS"].includes(clave)) delete env[clave]
+  globalThis.fetch = () => assert.fail("no debe conectarse a nada")
+  assert.deepEqual(await trabajar(env, NOCHE), [])
+  assert.equal(base.prepare("SELECT count(*) AS n FROM agente_noches").get().n, 0)
+})
+
+test("teléfonos y fechas", () => {
+  assert.equal(numeroWhatsApp("8888 7777"), "50688887777")
+  assert.equal(numeroWhatsApp("+506 8888-7777"), "50688887777")
+  assert.equal(numeroWhatsApp("+1 (555) 000-1111"), "15550001111")
+  assert.equal(numeroWhatsApp("123"), null)
+  assert.equal(momentoSalida("2027-01-10", "24:00"), null)
+})

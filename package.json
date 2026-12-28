@@ -1,0 +1,11 @@
+{
+  "name": "agente-epic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "migrate": "wrangler d1 migrations apply sistema-administrativo-epic --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "^4.127.1" }
+}

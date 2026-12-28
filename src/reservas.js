@@ -1,0 +1,129 @@
+import { leerReserva } from "./ia.js"
+import { simplificar } from "./texto.js"
+import { momentoSalida } from "./tiempo.js"
+
+/** Nombres del formulario de la página web y su tour en el catálogo de Epic. */
+const NOMBRES_WEB = {
+  "Manuel Antonio National Park Guided Walk": "Manuel Antonio",
+  "Rainmaker Guided Walk": "Rainmaker",
+  "Corcovado National Park from Manuel Antonio": "One day corcovado",
+  "Damas Mangroves by boat": "Bote al Manglar Día",
+  "Damas Mangroves by night": "Bote Nocturno al Manglar",
+  "Damas Mangroves by Kayak": "Kayak al Manglar",
+  "Nauyaca Waterfalls": "Nauyaca Waterfalls Tour",
+  "Night Walk": "Nocturno en Sukia",
+}
+const alias = new Map(
+  Object.entries(NOMBRES_WEB).map(([web, epic]) => [simplificar(web), simplificar(epic)]),
+)
+
+function buscar(catalogo, nombre) {
+  if (!nombre) return undefined
+  const clave = simplificar(nombre)
+  return catalogo.find((fila) => simplificar(fila.name) === (alias.get(clave) ?? clave))
+}
+
+const autorizado = (env, remitente) =>
+  (env.REMITENTES ?? "")
+    .split(",")
+    .map((valor) => valor.trim().toLowerCase())
+    .filter(Boolean)
+    .some((valor) => (valor.includes("@") ? remitente === valor : remitente.endsWith(`@${valor}`)))
+
+async function repetida(env, datos, tour) {
+  const fila = await env.DB.prepare(
+    `SELECT id FROM reservations WHERE organization_id = ? AND date = ? AND tour_id = ?
+     AND status <> 'cancelled' AND lower(customer_name) = lower(?) LIMIT 1`,
+  )
+    .bind(env.ORGANIZACION_ID, datos.fecha, tour.id, datos.cliente)
+    .first()
+  return Boolean(fila)
+}
+
+async function motivoDeRevision(env, correo, datos, tour, ahora) {
+  if (!datos) return "No se pudo leer el correo."
+  if (datos.tipo === "otro") return "No parece una reserva nueva."
+  if (datos.tours.length > 1) return `Pide varios tours: ${datos.tours.join(", ")}.`
+  const falta = [
+    [tour, datos.tours[0] ? `tour en el catálogo (escribió "${datos.tours[0]}")` : "tour"],
+    [datos.fecha, "fecha"],
+    [datos.hora, "hora"],
+    [datos.cliente, "nombre"],
+    [datos.personas, "cantidad de personas"],
+  ].flatMap(([valor, nombre]) => (valor ? [] : [nombre]))
+  if (falta.length) return `Falta: ${falta.join(", ")}.`
+  const salida = momentoSalida(datos.fecha, datos.hora)
+  if (!salida) return "La fecha o la hora no son válidas."
+  if (salida <= ahora) return "La salida ya pasó."
+  if (!autorizado(env, correo.remitente)) return "El remitente no está autorizado."
+  if (await repetida(env, datos, tour)) return "Parece repetida: ya existe una reserva igual."
+  return null
+}
+
+const cerrar = (env, id, estado, motivo, datos, reserva, ahora) =>
+  env.DB.prepare(
+    `UPDATE agente_correos SET estado = ?, motivo = ?, datos = ?, reserva_id = ?, procesado_en = ?
+     WHERE id = ? AND estado = 'pendiente'`,
+  ).bind(estado, motivo, JSON.stringify(datos), reserva, ahora, id)
+
+function crear(env, correo, datos, tour, hotel, ahora) {
+  const id = `res_agente_${correo.id}`
+  const nota = [
+    "Reserva creada por el agente desde un correo.",
+    datos.telefono && `Teléfono: ${datos.telefono}.`,
+    datos.correo && `Correo: ${datos.correo}.`,
+    datos.notas,
+  ]
+  // El consecutivo se calcula dentro del INSERT: dos altas a la vez no toman el mismo.
+  return env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people,
+         tour_id, hotel_id, pickup_point, note, payment_pending, status)
+       SELECT ?1, ?2, 'T' || (coalesce(max(cast(substr(code, 2) AS integer)), 0) + 1),
+         ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, 'confirmed'
+       FROM reservations WHERE organization_id = ?2 AND code LIKE 'T%'`,
+    ).bind(
+      id,
+      env.ORGANIZACION_ID,
+      datos.fecha,
+      datos.hora,
+      datos.cliente,
+      datos.personas,
+      tour.id,
+      hotel?.id ?? null,
+      hotel ? null : datos.hotel,
+      nota.filter(Boolean).join(" "),
+    ),
+    cerrar(env, correo.id, "reservado", null, datos, id, ahora),
+  ])
+}
+
+/** Cada correo termina en una reserva, en el aviso al dueño o descartado por publicidad. */
+export async function procesarCorreos(env, ahora) {
+  if (!env.OPENROUTER_API_KEY) return
+  const { results: correos } = await env.DB.prepare(
+    "SELECT * FROM agente_correos WHERE estado = 'pendiente' ORDER BY recibido_en LIMIT 5",
+  ).all()
+  if (!correos.length) return
+  const catalogo = (tabla) =>
+    env.DB.prepare(`SELECT id, name FROM ${tabla} WHERE organization_id = ? AND active = 1`)
+      .bind(env.ORGANIZACION_ID)
+      .all()
+  const [tours, hoteles] = await Promise.all([catalogo("tours"), catalogo("hotels")])
+  for (const correo of correos) {
+    // Las respuestas de una conversación ya empezada no son solicitudes nuevas.
+    if (!/^\s*new reservation/i.test(correo.asunto)) {
+      await cerrar(env, correo.id, "descartado", "Es una respuesta o un reenvío.", null, null, ahora).run()
+      continue
+    }
+    const datos = await leerReserva(env, correo)
+    if (datos?.tipo === "publicidad") {
+      await cerrar(env, correo.id, "descartado", "Publicidad.", datos, null, ahora).run()
+      continue
+    }
+    const tour = buscar(tours.results, datos?.tours[0])
+    const motivo = await motivoDeRevision(env, correo, datos, tour, ahora)
+    if (motivo) await cerrar(env, correo.id, "revisar", motivo, datos, null, ahora).run()
+    else await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora)
+  }
+}
