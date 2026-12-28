@@ -8,6 +8,8 @@ Programa que corre solo en Cloudflare cada 5 minutos y trabaja sobre la misma ba
 - **Guías.** El dueño autoriza en Epic la operación de un día y solo entonces sale a cada guía que tiene número. Si cambia algo, se autoriza otra vez y se avisa solo a quien le cambió.
 - **Dueño.** A la hora de `HORA_GUIAS` (Costa Rica) recibe un correo con quién lleva qué, las salidas sin guía y el enlace para autorizar. Mientras WhatsApp no esté conectado, el panel le abre cada mensaje listo para enviar.
 
+- **Entradas.** Lee las fotos de los pasaportes, comprueba sus dígitos y guarda los pasajeros en la reserva. No guarda la foto. La compra la hace una persona en SINAC.
+
 No comprueba cupos.
 
 ## Claves

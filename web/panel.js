@@ -413,6 +413,157 @@
       h("p", {}, texto), boton("Copiar mensaje", (evento) => copiar(texto, evento.currentTarget), "ea-chico"))
   }
 
+  // ------------------------------------------------------------ Entradas
+
+  const PAISES = "USA:US CAN:CA GBR:GB IRL:IE FRA:FR D:DE DEU:DE ESP:ES ITA:IT PRT:PT NLD:NL BEL:BE CHE:CH AUT:AT SWE:SE NOR:NO DNK:DK FIN:FI ISL:IS POL:PL CZE:CZ SVK:SK HUN:HU ROU:RO GRC:GR UKR:UA RUS:RU TUR:TR ISR:IL IND:IN CHN:CN JPN:JP KOR:KR SGP:SG AUS:AU NZL:NZ ZAF:ZA MEX:MX GTM:GT SLV:SV HND:HN NIC:NI CRI:CR PAN:PA COL:CO VEN:VE ECU:EC PER:PE BOL:BO CHL:CL ARG:AR URY:UY PRY:PY BRA:BR DOM:DO CUB:CU"
+  const paises = Object.fromEntries(PAISES.split(" ").map((par) => par.split(":")))
+  const pais = (codigo) => (paises[codigo] ? new Intl.DisplayNames("es", { type: "region" }).of(paises[codigo]) : codigo)
+
+  const listaEntradas = h("div", { className: "ea-dias" })
+  const buscarEntrada = h("input", { type: "search", placeholder: "Cliente, código o fecha", "aria-label": "Buscar una reserva", oninput: () => pintarEntradas() })
+  const vistaEntradas = h("div", { className: "ea-hoja" },
+    h("div", { className: "ea-barra" }, buscarEntrada,
+      h("a", { className: "ea-boton", href: "https://serviciosenlinea.sinac.go.cr/", target: "_blank", rel: "noreferrer" }, "Abrir SINAC")),
+    h("p", { className: "ea-tenue" }, "Sube las fotos de los pasaportes y revisa lo que leyó el agente. Las fotos no se guardan. Para comprar en SINAC, toca cada dato y se copia."),
+    listaEntradas)
+  let reservasParque = []
+  const abiertas = new Map()
+
+  async function cargarEntradas() {
+    if (!reservasParque.length) listaEntradas.replaceChildren(h("p", { className: "ea-vacio ea-pensando" }, "Abriendo las reservas del parque…"))
+    try {
+      reservasParque = (await pedir("entradas")).reservas
+      pintarEntradas()
+    } catch (error) {
+      listaEntradas.replaceChildren(h("p", { className: "ea-vacio ea-falla" }, error.message))
+    }
+  }
+
+  function pintarEntradas() {
+    const buscado = buscarEntrada.value.trim().toLowerCase()
+    const visibles = reservasParque.filter(({ codigo, cliente, fecha }) => `${codigo} ${cliente} ${fecha} ${fechaLarga(fecha)}`.toLowerCase().includes(buscado))
+    const dias = [...new Set(visibles.map(({ fecha }) => fecha))]
+    listaEntradas.replaceChildren(...(dias.length ? dias.map((dia) => h("section", { className: "ea-dia" }, h("h2", {}, fechaLarga(dia)),
+      h("div", { className: "ea-tarjeta" }, visibles.filter(({ fecha }) => fecha === dia).map((reserva) => {
+        if (!abiertas.has(reserva.id) || abiertas.get(reserva.id).reserva !== reserva) {
+          const previa = abiertas.get(reserva.id)
+          abiertas.set(reserva.id, { reserva, nodo: previa?.sucia ? previa.nodo : filaEntradas(reserva), sucia: previa?.sucia })
+        }
+        return abiertas.get(reserva.id).nodo
+      })))) : [h("p", { className: "ea-tarjeta ea-vacio" }, buscado ? "No hay reservas así." : "No hay reservas del parque de hoy en adelante.")]))
+  }
+
+  /** Achica la foto en el teléfono: basta para leerla y sube rápido. */
+  async function prepararFoto(archivo) {
+    let imagen
+    try {
+      imagen = await createImageBitmap(archivo)
+    } catch {
+      throw new Error(`No pude abrir ${archivo.name}. Súbelo como foto JPG o PNG.`)
+    }
+    const escala = Math.min(1, 1800 / Math.max(imagen.width, imagen.height))
+    const lienzo = h("canvas", { width: Math.round(imagen.width * escala), height: Math.round(imagen.height * escala) })
+    lienzo.getContext("2d").drawImage(imagen, 0, 0, lienzo.width, lienzo.height)
+    return lienzo.toDataURL("image/jpeg", 0.88)
+  }
+
+  function filaEntradas(reserva) {
+    let lista = reserva.entradas.map((entrada) => ({ ...entrada }))
+    const estado = h("p", { role: "status", className: "ea-tenue" })
+    const cuerpoLista = h("div", { className: "ea-pasajeros" })
+    const resumen = h("span", { className: "ea-tenue" })
+    const nodo = h("details", { className: "ea-envio" })
+    const sucia = (si) => { const propia = abiertas.get(reserva.id); if (propia) propia.sucia = si; guardar.hidden = !si; compra.hidden = si || !reserva.entradas.length }
+    const fallo = (error) => { estado.className = "ea-falla"; estado.textContent = error.message }
+
+    const actualizar = async (ruta, datos) => {
+      estado.className = "ea-tenue"
+      estado.textContent = "Guardando…"
+      guardar.disabled = compra.disabled = true
+      try {
+        const respuesta = await pedir(ruta, { reserva: reserva.id, ...datos })
+        if (respuesta.aviso) throw new Error(respuesta.aviso)
+        abiertas.delete(reserva.id)
+        reservasParque = respuesta.reservas
+        pintarEntradas()
+        const nueva = abiertas.get(reserva.id)
+        if (nueva) nueva.nodo.open = true
+      } catch (error) {
+        fallo(error)
+        guardar.disabled = compra.disabled = false
+      }
+    }
+    const guardar = boton("Guardar pasajeros", () => actualizar("entradas", { version: reserva.version, entradas: lista }), "ea-fuerte")
+    const comprada = reserva.compra?.cantidad === reserva.entradas.length
+    const compra = boton(comprada ? "Quitar marca de comprada" : "Marcar como comprada", () => actualizar("compra", { comprada: !comprada }), comprada ? "" : "ea-fuerte")
+
+    const archivos = h("input", {
+      type: "file", accept: "image/*", multiple: true, hidden: true,
+      onchange: async () => {
+        const fotos = [...archivos.files]
+        archivos.value = ""
+        subir.disabled = guardar.disabled = true
+        const fallas = []
+        for (const [i, foto] of fotos.entries()) {
+          estado.className = "ea-tenue ea-pensando"
+          estado.textContent = `Leyendo pasaporte ${i + 1} de ${fotos.length}…`
+          try {
+            const respuesta = await pedir("pasaporte", { reserva: reserva.id, imagen: await prepararFoto(foto) })
+            if (respuesta.aviso) throw new Error(respuesta.aviso)
+            const igual = lista.findIndex(({ pasaporte }) => pasaporte && pasaporte === respuesta.entrada.pasaporte)
+            if (igual >= 0) lista[igual] = respuesta.entrada
+            else lista.push(respuesta.entrada)
+            sucia(true)
+            pintar()
+          } catch (error) {
+            fallas.push(`Foto ${i + 1}: ${error.message}`)
+          }
+        }
+        subir.disabled = guardar.disabled = false
+        estado.className = fallas.length ? "ea-falla" : "ea-tenue"
+        estado.textContent = fallas.join(" ") || "Compara los datos con las fotos y guarda."
+      },
+    })
+    const subir = boton("Subir pasaportes", () => archivos.click())
+
+    const campo = (entrada, clave, etiqueta, extra = {}) =>
+      h("label", {}, h("span", { className: "ea-tenue" }, etiqueta),
+        h("input", { value: entrada[clave] ?? "", ...extra, oninput: (evento) => { entrada[clave] = evento.target.value; sucia(true) } }))
+    const copia = (texto) => texto && h("button", { type: "button", className: "ea-copia", title: "Copiar", onclick: (evento) => copiar(texto, evento.currentTarget) }, texto)
+
+    let editando = false
+    function pintar() {
+      const editar = editando || abiertas.get(reserva.id)?.sucia || !guardar.hidden
+      cuerpoLista.replaceChildren(...lista.map((entrada, i) => editar
+        ? h("div", { className: "ea-pasajero" },
+            campo(entrada, "nombre", "Nombre"), campo(entrada, "pasaporte", "Pasaporte", { autocapitalize: "characters" }),
+            campo(entrada, "nacimiento", "Nacimiento", { type: "date" }), campo(entrada, "nacionalidad", "País", { maxLength: 3, autocapitalize: "characters" }),
+            h("label", {}, h("span", { className: "ea-tenue" }, "Tipo"),
+              h("select", { onchange: (evento) => { entrada.tipo = evento.target.value; sucia(true) } },
+                h("option", { value: "adulto", selected: entrada.tipo !== "niño" }, "Adulto"), h("option", { value: "niño", selected: entrada.tipo === "niño" }, "Niño"))),
+            boton("Quitar", () => { lista.splice(i, 1); sucia(true); pintar() }, "ea-chico"),
+            entrada.avisos?.length > 0 && h("p", { className: "ea-aviso" }, entrada.avisos.join(" ")))
+        : h("div", { className: "ea-pasajero ea-listo" }, copia(entrada.nombre), copia(entrada.pasaporte),
+            copia(entrada.nacimiento && entrada.nacimiento.split("-").reverse().join("/")), copia(entrada.nacionalidad && pais(entrada.nacionalidad)),
+            h("span", { className: "ea-tenue" }, entrada.tipo === "niño" ? "Niño" : "Adulto"))))
+      corregir.hidden = editar || !lista.length
+      const faltan = reserva.personas - lista.length
+      resumen.textContent = comprada && reserva.compra ? (faltan > 0 ? `Comprada, sin ${cuenta(faltan, "pasajero", "pasajeros")}` : "Comprada")
+        : !lista.length ? "Sin pasaportes"
+          : faltan > 0 ? `${faltan === 1 ? "Falta" : "Faltan"} ${cuenta(faltan, "pasaporte", "pasaportes")}`
+            : reserva.compra ? "Cambió después de comprar" : "Lista para comprar"
+    }
+    const corregir = boton("Corregir", () => { editando = true; pintar() })
+    guardar.hidden = true
+    compra.hidden = !reserva.entradas.length
+
+    nodo.append(
+      h("summary", {}, h("span", {}, h("strong", {}, `${reserva.hora ?? ""} ${reserva.cliente}`), h("span", { className: "ea-tenue" }, ` ${reserva.codigo}, ${reserva.personas} pax, ${reserva.tour}`)), resumen),
+      cuerpoLista, h("div", { className: "ea-pie" }, archivos, subir, corregir, guardar, compra, estado))
+    pintar()
+    return nodo
+  }
+
   // ------------------------------------------------------------- Cambios
 
   const historia = h("div", { className: "ea-hoja" })
@@ -434,7 +585,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], entradas: ["Entradas", vistaEntradas], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -442,6 +593,7 @@
     for (const [otra, pestana] of Object.entries(pestanas)) pestana.setAttribute("aria-selected", String(otra === clave))
     cuerpo.replaceChildren(vistas[clave][1])
     if (clave === "cambios") cargarHistoria()
+    if (clave === "entradas") cargarEntradas()
   }
 
   const enlaces = h("nav", { className: "ea-enlaces", "aria-label": "Secciones del agente" })
@@ -475,6 +627,7 @@
     // El correo de la noche trae aquí directo.
     const dia = new URLSearchParams(location.search).get("operacion")
     if (dia) abrirOperacion(dia)
+    else if (new URLSearchParams(location.search).has("entradas")) mostrar("entradas")
   }
   new MutationObserver(montar).observe(document.body, { childList: true, subtree: true })
   const intento = setInterval(() => (montar(), raiz.isConnected && clearInterval(intento)), 150)

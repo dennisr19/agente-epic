@@ -3,6 +3,7 @@ import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { autorizarOperacion, esDueno, guardarOperacion, verOperacion } from "./operacion.js"
+import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { marcarAbierto, verEnvios } from "../operacion.js"
 import { planear } from "./plan.js"
@@ -130,6 +131,14 @@ const rutas = {
     ...(await verEnvios(env, String(url.searchParams.get("fecha")))),
     dueno: esDueno(env, usuario),
   }),
+  "GET entradas": ({ env, catalogos, ahora }) => verEntradas(env, catalogos, ahora),
+  "POST pasaporte": ({ env, ahora, cuerpo }) => leerPasaporte(env, cuerpo, ahora),
+  async "POST entradas"({ env, catalogos, ahora, cuerpo }) {
+    const respuesta = await guardarEntradas(env, catalogos, cuerpo, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  "POST compra": ({ env, catalogos, usuario, ahora, cuerpo }) => marcarCompra(env, catalogos, cuerpo, usuario, ahora),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {
     const manana = sumarDias(enCostaRica(ahora).fecha, 1)

@@ -6,6 +6,7 @@ import { atender, ejecutar } from "../src/panel/api.js"
 import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
 import { completarPagos } from "../src/panel/cuentas.js"
+import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "../src/panel/entradas.js"
 import { autorizarOperacion, guardarOperacion, verOperacion } from "../src/panel/operacion.js"
 import { normalizarHora } from "../src/panel/valores.js"
 import { d1 } from "./d1.js"
@@ -17,11 +18,12 @@ CREATE TABLE guides (${CATALOGO}, phone TEXT, email TEXT);
 CREATE TABLE drivers (${CATALOGO}, phone TEXT, license TEXT);
 CREATE TABLE hotels (${CATALOGO}, phone TEXT, address TEXT, email TEXT);
 CREATE TABLE agents (${CATALOGO}, phone TEXT, company TEXT, email TEXT);
+CREATE TABLE reservation_tickets (id TEXT PRIMARY KEY, reservation_id TEXT, passport TEXT, name TEXT, kind TEXT);
 CREATE TABLE meal_options (${CATALOGO});
 CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
   customer_name TEXT, people INTEGER, tour_id TEXT, hotel_id TEXT, pickup_point TEXT, driver_id TEXT, guide_id TEXT,
   agent_id TEXT, net_rate_cents INTEGER DEFAULT 0, deposit_cents INTEGER DEFAULT 0, note TEXT, payment_pending INTEGER DEFAULT 0,
-  status TEXT DEFAULT 'confirmed', guide_paid_at INTEGER, agent_commission_paid_at INTEGER, updated_at INTEGER,
+  ticket_count INTEGER DEFAULT 0, status TEXT DEFAULT 'confirmed', guide_paid_at INTEGER, agent_commission_paid_at INTEGER, updated_at INTEGER,
   UNIQUE (organization_id, code));
 INSERT INTO tours (id, organization_id, name) VALUES ('t1','o','Manuel Antonio'), ('t2','o','Kayak al Manglar'), ('t3','o','Manuel Antonio Privado');
 INSERT INTO guides (id, organization_id, name, phone) VALUES
@@ -50,6 +52,7 @@ beforeEach(async () => {
   base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0002_panel.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0003_autorizar.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0004_entradas.sql", import.meta.url), "utf8"))
   env = { DB: d1(base), ORGANIZACION_ID: "o" }
   reserva("v1", "T1", "2027-01-02", "07:30", "Vieja Uno", 2, { guide_id: "g1", agent_id: "a2" })
   reserva("v2", "T2", "2027-01-02", "07:30", "Vieja Dos", 3, { guide_id: "g1" })
@@ -252,4 +255,49 @@ test("solo el dueño autoriza, y solo lo que tiene en pantalla", async () => {
   assert.equal(autorizada.usuario, "dueno@epic.test")
   assert.deepEqual(envios.map(({ guia, estado }) => [guia, estado]), [["César Ríos", "manual"]])
   assert.match(envios[0].texto, /07:30, Manuel Antonio, Juan Pérez, 2 pax\n/)
+})
+
+const FOTO = "data:image/jpeg;base64,AAAA"
+const leido = {
+  mrz1: "P<GBRMCALLISTER<OBRIEN<<SAOIRSE<JANE<<<<<<<<", mrz2: "GB70810421GBR8812038F3106176<<<<<<<<<08",
+  apellidos: "McAllister O'Brien", nombres: "Saoirse Jane", numero: "GB7081042", nacionalidad: "GBR", nacimiento: "1988-12-03", vence: "2031-06-17",
+}
+const leer = (cambios = {}) => {
+  env.AI = { run: async () => ({ response: `\`\`\`json\n${JSON.stringify({ ...leido, ...cambios })}\n\`\`\`` }) }
+  return leerPasaporte(env, { imagen: FOTO, reserva: "f1" }, AHORA).then(({ entrada }) => entrada)
+}
+
+test("lee un pasaporte y lo comprueba con sus propios dígitos", async () => {
+  assert.deepEqual(await leer(), {
+    nombre: "Saoirse Jane McAllister O'Brien", pasaporte: "GB7081042", nacionalidad: "GBR", nacimiento: "1988-12-03", avisos: [], tipo: "adulto",
+  })
+  // Lo impreso se leyó mal: manda la línea que cuadra.
+  assert.equal((await leer({ numero: "GB7O81042" })).pasaporte, "GB7081042")
+  const dudoso = await leer({ mrz2: "GB70810431GBR8812038F3106176<<<<<<<<<08", numero: "GB7081043" })
+  assert.match(dudoso.avisos.join(), /No pude comprobar el número/)
+  assert.match((await leer({ nombres: "Sara Jane" })).avisos.join(), /Compara el nombre/)
+  assert.match((await leer({ mrz2: "GB70810421GBR8812038F2606170<<<<<<<<<08", vence: "2026-06-17" })).avisos.join(), /vencido/)
+  await assert.rejects(leer(Object.fromEntries(Object.keys(leido).map((clave) => [clave, null]))), /No pude leer ese pasaporte/)
+  await assert.rejects(leerPasaporte(env, { imagen: "https://x.test/a.jpg", reserva: "f1" }, AHORA), /Sube una foto/)
+  assert.equal(base.prepare("SELECT COUNT(*) n FROM agente_entradas").get().n, 0)
+})
+
+test("guarda los pasajeros en la reserva, sin repetir, y anota la compra", async () => {
+  const lista = [
+    { nombre: "Saoirse Jane", pasaporte: "gb7081042", tipo: "adulto", nacionalidad: "GBR", nacimiento: "1988-12-03" },
+    { nombre: "Tom Jane", pasaporte: "GB1111111", tipo: "niño" },
+  ]
+  const guardar = (entradas, version = una("f1").updated_at) => guardarEntradas(env, catalogos, { reserva: "f1", version, entradas }, AHORA)
+  await assert.rejects(guardar([lista[0], lista[0]]), /dos veces/)
+  await assert.rejects(guardar([{ nombre: "Ana" }]), /Revisa el pasaporte/)
+  await assert.rejects(guardar(lista, 5), /cambió mientras tanto/)
+  await assert.rejects(marcarCompra(env, catalogos, { reserva: "f1", comprada: true }, YO, AHORA), /Primero guarda/)
+  const { reservas } = await guardar(lista)
+  assert.deepEqual(reservas.map(({ codigo }) => codigo), ["T10", "T9", "T11"])
+  assert.deepEqual(reservas[1].entradas.map(({ pasaporte, tipo, nacimiento }) => [pasaporte, tipo, nacimiento]), [
+    ["GB7081042", "adulto", "1988-12-03"], ["GB1111111", "niño", null],
+  ])
+  assert.equal(una("f1").ticket_count, 2)
+  await marcarCompra(env, catalogos, { reserva: "f1", comprada: true }, YO, AHORA)
+  assert.equal((await verEntradas(env, catalogos, AHORA)).reservas[1].compra.cantidad, 2)
 })

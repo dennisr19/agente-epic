@@ -109,6 +109,24 @@ main section:has(#epic-message) { display: none; }
 .ea-envio .ea-opciones { align-items: center; font-size: 14px; }
 .ea-envio > p { padding: 0 16px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .ea-envio > button { margin: 0 16px 16px; }
+.ea-barra { display: flex; gap: 8px; }
+.ea-barra input { flex: 1; min-width: 0; max-width: 360px; min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.ea-dias { display: grid; gap: 14px; }
+.ea-dia > h2 { margin: 8px 0; font-weight: 700; }
+.ea-dia > h2::first-letter { text-transform: uppercase; }
+.ea-dia .ea-tarjeta { overflow: hidden; }
+.ea-dia .ea-envio:first-child { border-top: 0; }
+.ea-pasajeros { padding: 0 16px; }
+.ea-pasajero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 150px 84px 104px auto; align-items: end; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.ea-pasajero label { display: grid; gap: 2px; font-size: 13px; }
+.ea-pasajero :is(input, select) { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 15px; }
+.ea-pasajero .ea-chico { min-height: 40px; }
+.ea-pasajero .ea-aviso { grid-column: 1 / -1; font-size: 14px; }
+.ea-listo { display: flex; flex-wrap: wrap; align-items: center; }
+.ea-copia { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ea-copia:hover { background: var(--muted); }
+.ea-envio .ea-pie { flex-wrap: wrap; padding: 12px 16px 16px; }
+@media (max-width: 760px) { .ea-pasajero:not(.ea-listo) { grid-template-columns: 1fr 1fr; } .ea-pasajero:not(.ea-listo) label:first-child { grid-column: 1 / -1; } .ea-pestanas { overflow-x: auto; padding-bottom: 1px; } .ea-pestanas button { white-space: nowrap; } }
 .ea-acciones { flex-wrap: wrap; }
 .ea [hidden] { display: none; }
 .ea-pestanas b { margin-left: 8px; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--accent); color: var(--accent-foreground); }
