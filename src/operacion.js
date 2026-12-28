@@ -1,5 +1,5 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
-import { escaparHtml, numeroWhatsApp } from "./texto.js"
+import { escaparHtml, numeroWhatsApp, simplificar } from "./texto.js"
 import { enCostaRica, fechaLegible, sumarDias } from "./tiempo.js"
 
 /** Meta limita el mensaje a 1.024 caracteres; esto deja aire para el texto fijo. */
@@ -7,6 +7,17 @@ const LIMITE_TOURS = 800
 
 const whatsappListo = (env) =>
   Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_NUMERO_ID && env.WHATSAPP_VERSION && env.WHATSAPP_PLANTILLA)
+
+/** "Cesar & Conejo" son dos guías: cada uno se busca por su nombre entre los guías activos. */
+function separarEquipo(fila, guias) {
+  if (!fila.guia?.includes("&")) return [fila]
+  return fila.guia.split("&").map((nombre) => {
+    const palabra = simplificar(nombre)
+    const iguales = guias.filter(({ name }) => ` ${simplificar(name)} `.includes(` ${palabra} `))
+    const guia = iguales.length === 1 ? iguales[0] : { id: `${fila.guia_id}:${palabra}`, name: nombre.trim(), phone: null }
+    return { ...fila, guia_id: guia.id, guia: guia.name, telefono: guia.phone }
+  })
+}
 
 async function salidas(env, fecha) {
   const { results } = await env.DB.prepare(
@@ -16,13 +27,18 @@ async function salidas(env, fecha) {
      LEFT JOIN tours t ON t.id = r.tour_id
      LEFT JOIN hotels h ON h.id = r.hotel_id
      LEFT JOIN drivers d ON d.id = r.driver_id
-     LEFT JOIN guides g ON g.id = r.guide_id
+     LEFT JOIN guides g ON g.id = r.guide_id AND lower(trim(g.name)) <> 'pendiente'
      WHERE r.organization_id = ? AND r.date = ? AND r.status = 'confirmed'
      ORDER BY r.time, r.code`,
   )
     .bind(env.ORGANIZACION_ID, fecha)
     .all()
-  return results
+  const { results: guias } = await env.DB.prepare(
+    "SELECT id, name, phone FROM guides WHERE organization_id = ? AND active = 1 AND name NOT LIKE '%&%'",
+  )
+    .bind(env.ORGANIZACION_ID)
+    .all()
+  return results.map((fila) => ({ ...fila, equipo: separarEquipo(fila, guias) }))
 }
 
 /** En una sola línea: las variables de una plantilla de Meta no admiten saltos. */
@@ -53,7 +69,7 @@ function repartir(filas) {
 
 function porGuia(filas) {
   const grupos = new Map()
-  for (const fila of filas) {
+  for (const fila of filas.flatMap(({ equipo }) => equipo)) {
     if (fila.guia_id) grupos.set(fila.guia_id, [...(grupos.get(fila.guia_id) ?? []), fila])
   }
   return grupos

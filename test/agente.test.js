@@ -34,14 +34,14 @@ const ESQUEMA = `
 CREATE TABLE tours (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE hotels (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE drivers (id TEXT, name TEXT);
-CREATE TABLE guides (id TEXT, name TEXT, phone TEXT);
+CREATE TABLE guides (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, phone TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
   customer_name TEXT, people INTEGER, tour_id TEXT, hotel_id TEXT, pickup_point TEXT, driver_id TEXT,
   guide_id TEXT, note TEXT, payment_pending INTEGER, status TEXT, UNIQUE (organization_id, code));
 INSERT INTO tours VALUES ('t1', 'o', 'Manuel Antonio', 1), ('t2', 'o', 'Rainmaker', 1);
 INSERT INTO hotels VALUES ('h1', 'o', 'Los Altos', 1);
 INSERT INTO drivers VALUES ('d1', 'Chofer');
-INSERT INTO guides VALUES ('g1', 'Ana <Guía>', '8888-7777'), ('g2', 'Luis', NULL);
+INSERT INTO guides (id, name, phone) VALUES ('g1', 'Ana <Guía>', '8888-7777'), ('g2', 'Luis', NULL);
 INSERT INTO reservations VALUES
   ('r1','o','T9','2027-01-11','07:30','Uno',2,'t1','h1',NULL,'d1','g1',NULL,1,'confirmed'),
   ('r2','o','T10','2027-01-11','13:00','Dos',3,'t2',NULL,'Muelle',NULL,'g1',NULL,1,'confirmed'),
@@ -295,4 +295,19 @@ test("reconoce los nombres de los tours del formulario en español", async () =>
   recibir("e1", { ...completa, tours: ["Caminata Guiada por el Parque Nacional Manuel Antonio"] })
   await trabajar(env, TARDE)
   assert.equal(correo("e1").estado, "reservado")
+})
+
+test("un equipo recibe un mensaje por persona y Pendiente cuenta como sin guía", async () => {
+  base.exec(`INSERT INTO guides (id, name, phone) VALUES
+      ('g3', 'Jorge Conejo', '7777-6666'), ('g4', 'Ana & Conejo & Flaco', NULL), ('g5', 'Pendiente', NULL);
+    UPDATE guides SET name = 'Ana Mora' WHERE id = 'g1';
+    UPDATE reservations SET guide_id = 'g4' WHERE id = 'r3';
+    UPDATE reservations SET guide_id = 'g5' WHERE id = 'r1'`)
+  await trabajar(env, NOCHE)
+  const envios = base.prepare("SELECT guia_id, texto FROM agente_envios ORDER BY guia_id").all()
+  assert.deepEqual(envios.map(({ guia_id }) => guia_id), ["g1", "g3"])
+  assert.match(envios[0].texto, /T11.*T10/)
+  assert.match(envios[1].texto, /Hola Jorge Conejo\..*T11/)
+  assert.match(enviados.resend[0].subject, /4 salidas, 2 sin guía/)
+  assert.match(enviados.resend[0].html, /<h3>Flaco<\/h3><p><b>Sin enviar:/)
 })
