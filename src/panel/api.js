@@ -9,6 +9,7 @@ import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
+import { cambiarEquipo, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
@@ -203,6 +204,11 @@ const rutas = {
     return respuesta
   },
   "POST compra": ({ env, catalogos, usuario, ahora, cuerpo }) => marcarCompra(env, catalogos, cuerpo, usuario, ahora),
+  "GET mapa": ({ env, usuario, ahora }) => verMapa(env, esDueno(env, usuario), ahora),
+  "POST equipo"({ env, usuario, ahora, cuerpo }) {
+    if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia los enlaces.")
+    return cambiarEquipo(env, cuerpo, ahora)
+  },
   "GET ingresadas": ({ env }) => verIngresadas(env),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {

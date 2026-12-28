@@ -2,6 +2,7 @@ import { enviarCorreo, puedeAvisar } from "./avisos.js"
 import { Aviso } from "./panel/catalogo.js"
 import { anotarEntradas, entraAlParque, leerFoto, validarEntradas } from "./panel/entradas.js"
 import { dolares } from "./panel/valores.js"
+import { asegurarViajes } from "./mapa.js"
 import { refrescar } from "./refrescar.js"
 import { empujar } from "./empuje.js"
 import { COLUMNAS, comoSolicitud, pedirCambio, ULTIMA } from "./solicitudes.js"
@@ -88,7 +89,7 @@ const comoVa = (fila) => ({
 })
 
 /** Todas las reservas del hotel, las haya enviado por el enlace o las haya anotado Epic. Sin guías, y sin el precio de las que anotó Epic. */
-async function verHotel(env, enlace) {
+async function verHotel(env, enlace, ahora) {
   const { results } = await env.DB.prepare(
     `SELECT r.id AS reserva_id, r.code, r.date, r.time, r.customer_name, r.people, r.status, r.net_rate_cents, r.deposit_cents, r.ticket_count, t.name AS tour,
        p.habitacion, p.recepcionista, p.enviado_en, p.recibido_en, p.recibido_por, p.respuesta, ${COLUMNAS}
@@ -97,7 +98,10 @@ async function verHotel(env, enlace) {
   )
     .bind(env.ORGANIZACION_ID, enlace.hotel_id)
     .all()
-  return { hotel: enlace.hotel, reservas: results.map(comoVa) }
+  // Las de hoy llevan el enlace del mapa, para ver por dónde viene el guía.
+  const { fecha: hoy } = enCostaRica(ahora)
+  const viajes = await asegurarViajes(env, results.filter(({ date, status }) => date === hoy && status === "confirmed").map(({ reserva_id }) => reserva_id), ahora)
+  return { hotel: enlace.hotel, reservas: results.map((fila) => ({ ...comoVa(fila), viaje: viajes.get(fila.reserva_id) ?? null })) }
 }
 
 const leerMonto = (valor) => {
@@ -147,7 +151,7 @@ async function reservar(env, enlace, cuerpo, ahora) {
     .bind(env.ORGANIZACION_ID, enlace.hotel_id, tour.id)
     .all()
   // El mismo envío repetido por mala señal no crea otra reserva.
-  if (previas.some((fila) => fila.id === id)) return verHotel(env, enlace)
+  if (previas.some((fila) => fila.id === id)) return verHotel(env, enlace, ahora)
   const igual = previas.find((fila) => fila.status !== "cancelled" && fila.date === cuerpo.fecha && simplificar(fila.customer_name) === simplificar(cliente))
   if (igual) throw new Aviso(`${igual.customer_name} ya tiene ese tour ese día (${igual.code}).`)
   const { n } = await env.DB.prepare("SELECT count(*) AS n FROM agente_pedidos WHERE codigo = ? AND enviado_en > ?").bind(enlace.codigo, ahora - UN_DIA).first()
@@ -188,7 +192,7 @@ async function reservar(env, enlace, cuerpo, ahora) {
   })
   // Si el correo falla ahora, el turno de cada 5 minutos lo reintenta.
   await avisarPedidos(env, ahora).catch((error) => console.error(JSON.stringify({ evento: "hotel:sin-aviso", error: String(error) })))
-  return verHotel(env, enlace)
+  return verHotel(env, enlace, ahora)
 }
 
 /** "Nueva reserva de Los Altos": un correo al dueño por cada una, con el acceso para marcarla como recibida. */
@@ -241,7 +245,7 @@ export const pedidosNuevos = async (env) =>
 
 const SIGNOS = "abcdefghjkmnpqrstuvwxyz23456789"
 /** 14 letras al azar, sin las que se confunden: el código es la llave del enlace. */
-const nuevoEnlace = () => {
+export const nuevoEnlace = () => {
   let codigo = ""
   while (codigo.length < 14) for (const byte of crypto.getRandomValues(new Uint8Array(20))) if (byte < 248 && codigo.length < 14) codigo += SIGNOS[byte % SIGNOS.length]
   return codigo
@@ -285,12 +289,12 @@ export async function atenderHotel(env, peticion, ahora = Date.now()) {
   const enlace = await buscarEnlace(env, url.pathname.split("/").at(-1))
   if (!enlace) return responder({ error: "Este enlace ya no funciona. Pídele uno nuevo a Epic." }, 404)
   try {
-    if (peticion.method === "GET") return responder({ ...(await verHotel(env, enlace)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
+    if (peticion.method === "GET") return responder({ ...(await verHotel(env, enlace, ahora)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
     if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
     if (cuerpo.solicitud) {
       await pedirCambio(env, enlace, cuerpo, ahora)
-      return responder(await verHotel(env, enlace))
+      return responder(await verHotel(env, enlace, ahora))
     }
     return responder(await (cuerpo.foto ? leerFotoHotel : reservar)(env, enlace, cuerpo, ahora))
   } catch (error) {

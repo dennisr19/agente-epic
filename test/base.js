@@ -30,5 +30,5 @@ export function preparar() {
   base.exec(ESQUEMA)
   const migraciones = new URL("../migrations/", import.meta.url)
   for (const archivo of readdirSync(migraciones).sort()) base.exec(readFileSync(new URL(archivo, migraciones), "utf8"))
-  return { base, env: { DB: d1(base), ORGANIZACION_ID: "o" } }
+  return { base, env: { DB: d1(base), ORGANIZACION_ID: "o", PANEL: "https://epic.test/asistente" } }
 }

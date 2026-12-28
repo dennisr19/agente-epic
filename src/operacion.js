@@ -1,4 +1,5 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
+import { asegurarEquipo } from "./mapa.js"
 import { escaparHtml, numeroWhatsApp, simplificar } from "./texto.js"
 import { enCostaRica, fechaLegible, sumarDias } from "./tiempo.js"
 
@@ -19,10 +20,10 @@ function separarEquipo(fila, guias) {
   })
 }
 
-async function salidas(env, fecha) {
+export async function salidas(env, fecha) {
   const { results } = await env.DB.prepare(
-    `SELECT r.code, r.time, r.customer_name AS cliente, r.people, r.pickup_point, t.name AS tour, h.name AS hotel,
-       d.name AS conductor, g.id AS guia_id, g.name AS guia, g.phone AS telefono
+    `SELECT r.id, r.code, r.date, r.time, r.tour_id, r.customer_name AS cliente, r.people, r.pickup_point, t.name AS tour, h.name AS hotel,
+       d.name AS conductor, d.id AS chofer_id, d.phone AS telefono_chofer, g.id AS guia_id, g.name AS guia, g.phone AS telefono
      FROM reservations r
      LEFT JOIN tours t ON t.id = r.tour_id
      LEFT JOIN hotels h ON h.id = r.hotel_id
@@ -123,9 +124,12 @@ const SIN_SALIDAS = "ya no tienes salidas asignadas ese día"
 
 /** Un mensaje por guía con lo que está guardado en Epic, comparado con lo último que se autorizó. */
 async function mensajesPorGuia(env, fecha) {
-  const [filas, { results: envios }] = await Promise.all([
+  // Primero los enlaces: si se crearan después, el mensaje ya autorizado parecería cambiado.
+  await asegurarEquipo(env, Date.now())
+  const [filas, { results: envios }, { results: equipo }] = await Promise.all([
     salidas(env, fecha),
     env.DB.prepare("SELECT * FROM agente_envios WHERE fecha = ? ORDER BY id").bind(fecha).all(),
+    env.DB.prepare("SELECT codigo, persona_id FROM agente_equipo WHERE tipo = 'guia'").all(),
   ])
   const grupos = porGuia(filas)
   // Quien ya recibió su operación y se quedó sin salidas también tiene que saberlo.
@@ -136,11 +140,13 @@ async function mensajesPorGuia(env, fecha) {
     const guia = suyas[0]?.guia ?? JSON.parse(previos[0].valores)[0]
     const telefono = suyas.length ? numeroWhatsApp(suyas[0].telefono) : previos[0].telefono
     const partes = suyas.length ? repartir(suyas) : [SIN_SALIDAS]
+    const suyo = suyas.length && equipo.find(({ persona_id }) => persona_id === id)
     const mensajes = partes.map((parte) => ({
       valores: [guia, fechaLegible(fecha), parte],
       texto: [
         `Hola ${guia}. Esta es tu operación de Epic Adventures para el ${fechaLegible(fecha)}:`,
         ...parte.split(" | "),
+        ...(suyo ? [`Abre tu enlace ese día para marcar a quién recogiste y compartir por dónde vas: ${new URL(env.PANEL).origin}/guia/${suyo.codigo}`] : []),
         "Por favor, confirma que la recibiste.",
       ].join("\n"),
     }))

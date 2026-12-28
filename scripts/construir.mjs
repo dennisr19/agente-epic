@@ -7,7 +7,7 @@ const texto = {
   setup(construccion) {
     construccion.onResolve({ filter: /^texto:/ }, ({ path }) => ({ path: new URL(path.slice(6), new URL("../src/", import.meta.url)).pathname, namespace: "texto" }))
     construccion.onLoad({ filter: /./, namespace: "texto" }, async ({ path }) => ({
-      contents: (await transform(await readFile(path, "utf8"), { loader: path.endsWith(".css") ? "css" : "js", minify: true, charset: "utf8" })).code,
+      contents: path.endsWith(".html") ? await readFile(path, "utf8") : (await transform(await readFile(path, "utf8"), { loader: path.endsWith(".css") ? "css" : "js", minify: true, charset: "utf8" })).code,
       loader: "text",
     }))
   },

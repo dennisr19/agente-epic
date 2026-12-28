@@ -12,7 +12,7 @@ import { d1 } from "./d1.js"
 const ESQUEMA = `
 CREATE TABLE tours (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1, price_cents INTEGER DEFAULT 6000);
 CREATE TABLE hotels (id TEXT, organization_id TEXT, name TEXT, active INTEGER DEFAULT 1);
-CREATE TABLE drivers (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE drivers (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, phone TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE agents (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE meal_options (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE guides (id TEXT, organization_id TEXT DEFAULT 'o', name TEXT, phone TEXT, active INTEGER DEFAULT 1);
@@ -61,6 +61,7 @@ beforeEach(() => {
   base.exec(readFileSync(new URL("../migrations/0005_mejoras.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0006_hoteles.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0008_avisos_y_solicitudes.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0009_mapa.sql", import.meta.url), "utf8"))
   base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
   base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {

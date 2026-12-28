@@ -912,6 +912,127 @@
     )
   }
 
+  // ---------------------------------------------------------------- Mapa
+
+  const vistaMapa = h("div", { className: "ea-mapa" })
+  const lienzo = h("div", { className: "ea-lienzo", role: "region", "aria-label": "Mapa de los grupos de hoy" })
+  const listaGrupos = h("div", { className: "ea-grupos" })
+  const MARCHA = { por_salir: "Por salir", en_camino: "Recogiendo", tarde: "Va tarde", sin_noticias: "Sin noticias", en_tour: "En el tour", nadie: "No llegó nadie", terminado: "Terminado", sin_hora: "Sin hora" }
+  const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet"
+  const alfileres = new Map()
+  const abiertosMapa = new Set()
+  let mapa = null
+  let encuadrado = false
+  let relojMapa = 0
+
+  /** La librería del mapa se descarga la primera vez que se abre la pestaña, y solo si es exactamente la esperada. */
+  const cargarLeaflet = () => window.L ? Promise.resolve() : new Promise((listo, falla) => {
+    document.head.append(
+      h("link", { rel: "stylesheet", href: `${LEAFLET}.css`, integrity: "sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H", crossOrigin: "anonymous" }),
+      h("script", { src: `${LEAFLET}.js`, integrity: "sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH", crossOrigin: "anonymous", onload: listo, onerror: falla }))
+  })
+  async function prepararMapa() {
+    if (mapa) return
+    await cargarLeaflet()
+    mapa = L.map(lienzo, { zoomControl: false }).setView([9.41, -84.15], 12)
+    mapa.attributionControl.setPrefix(false)
+    L.control.zoom({ position: "topright", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(mapa)
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa)
+    mapa.on("dragstart", () => { encuadrado = true })
+    new ResizeObserver(() => mapa.invalidateSize()).observe(lienzo)
+  }
+
+  const haceCuanto = (en, ahora) => { const minutos = Math.floor((ahora - en) / 60000); return minutos < 2 ? "ahora mismo" : minutos < 60 ? `hace ${minutos} min` : `a las ${horaDe(en)}` }
+  const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
+  const compartir = (evento, titulo, texto, url) => navigator.share
+    ? navigator.share({ title: titulo, text: texto, url }).catch(() => {})
+    : copiar(`${texto}\n${url}`, evento.currentTarget)
+  const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
+  const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
+  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo cada día que tengas tour, toca Compartir mi ubicación y marca a quién recogiste: ${urlGuia(codigo)}`
+
+  function ponerAlfileres(grupos, ahora) {
+    if (!mapa) return
+    const vivos = new Map(grupos.flatMap((grupo) => grupo.personas.filter(({ lugar }) => lugar).map((persona) => [persona.enlace, { ...persona, grupo }])))
+    for (const [codigo, alfiler] of alfileres) if (!vivos.has(codigo)) { alfiler.remove(); alfileres.delete(codigo) }
+    for (const [codigo, { nombre, lugar, grupo }] of vivos) {
+      const alfiler = alfileres.get(codigo) ?? L.marker([lugar.lat, lugar.lng], { icon: L.divIcon({ className: "ea-alfiler", html: "" }), title: nombre, alt: nombre }).bindPopup("").addTo(mapa)
+      alfileres.set(codigo, alfiler)
+      const caja = alfiler.getElement()
+      caja.textContent = iniciales(nombre)
+      caja.dataset.estado = lugar.fresca ? grupo.estado : "vieja"
+      caja.classList.add("ea-anda")
+      alfiler.setLatLng([lugar.lat, lugar.lng])
+      alfiler.setPopupContent(h("div", {}, h("strong", {}, nombre), h("br"), `${grupo.tour}, ${grupo.hora}`, h("br"), haceCuanto(lugar.en, ahora)))
+      setTimeout(() => caja.classList.remove("ea-anda"), 1300)
+    }
+    // Encuadra a todos hasta que la persona mueva el mapa.
+    if (vivos.size && !encuadrado) mapa.fitBounds([...vivos.values()].map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 14 })
+  }
+
+  function filaGrupo(grupo, ahora) {
+    const { tour, hora, estado, reservas, personas, viaje } = grupo
+    const clave = reservas[0].id
+    const listas = reservas.filter(({ estado: marca }) => marca).length
+    const lugar = personas.map((persona) => persona.lugar).filter(Boolean).sort((a, b) => b.en - a.en)[0]
+    const url = `${location.origin}/viaje/${viaje}`
+    return h("details", { className: "ea-grupo", open: abiertosMapa.has(clave), ontoggle: ({ currentTarget }) => (currentTarget.open ? abiertosMapa.add(clave) : abiertosMapa.delete(clave)) },
+      h("summary", {},
+        h("span", { className: "ea-hora" }, hora ?? "—"),
+        h("span", {}, h("strong", {}, tour), h("span", { className: "ea-tenue" }, `${personas.map(({ nombre }) => nombre).join(" y ") || "Sin guía"}. ${listas} de ${cuenta(reservas.length, "recogida", "recogidas")}`),
+          h("span", { className: "ea-tenue" }, lugar ? `Ubicación de ${haceCuanto(lugar.en, ahora)}` : "Nadie comparte su ubicación")),
+        h("span", { className: "ea-marcha", "data-estado": estado }, MARCHA[estado])),
+      reservas.map((una) => h("div", { className: "ea-parada", "data-estado": una.estado ?? "" },
+        h("span", {}, h("strong", {}, `${una.cliente}, ${una.personas} pax`), h("span", { className: "ea-tenue" }, [una.hora, una.hotel ?? una.recogida, una.habitacion && `habitación ${una.habitacion}`].filter(Boolean).join(", "))),
+        h("span", { className: una.estado === "no_llego" ? "ea-falla" : una.estado ? "ea-si" : "ea-tenue" }, una.estado ? `${una.estado === "subio" ? "Subió" : "No llegó"}, ${horaDe(una.marcada)}` : "Falta"))),
+      h("div", { className: "ea-pie" },
+        lugar && boton("Ver en el mapa", () => { encuadrado = true; mapa?.setView([lugar.lat, lugar.lng], 16); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico"),
+        boton(navigator.share ? "Compartir grupo" : "Copiar enlace del grupo", (evento) => compartir(evento, tour, `Epic Adventures: ${tour}, ${hora ?? ""}. Mira por dónde viene. See where your guide is:`, url), "ea-chico ea-fuerte"),
+        h("a", { className: "ea-boton ea-chico", href: url, target: "_blank", rel: "noreferrer" }, "Abrir"),
+        !lugar && personas.filter(({ enlace }) => enlace).map((persona) => h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(persona.telefono, paraGuia({ ...persona, codigo: persona.enlace })) }, `Pedirle a ${persona.nombre.trim().split(/\s+/)[0]}`))))
+  }
+
+  const buscarPersona = h("input", { type: "search", placeholder: "Buscar guía o chofer", "aria-label": "Buscar guía o chofer", oninput: () => filtrarEquipo() })
+  const filasEquipo = h("div", {})
+  const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
+  const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
+    h("p", { className: "ea-tenue" }, "Cada uno tiene el suyo y siempre es el mismo. Ahí ve solo sus tours, marca quién subió y comparte por dónde va. También sale en el mensaje de la operación."),
+    h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
+
+  function pintarMapa({ grupos, equipo, ahora, dueno }) {
+    const orden = ["tarde", "sin_noticias", "en_camino", "por_salir", "sin_hora", "en_tour", "nadie", "terminado"]
+    listaGrupos.replaceChildren(...(grupos.length
+      ? [...grupos].sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado)).map((grupo) => filaGrupo(grupo, ahora))
+      : [h("p", { className: "ea-vacio" }, "Hoy no hay salidas confirmadas.")]))
+    filasEquipo.replaceChildren(...equipo.map((uno) => h("div", { className: "ea-linea", "data-nombre": uno.nombre },
+      h("div", {}, h("strong", {}, uno.nombre), h("p", { className: "ea-tenue" }, `${uno.tipo === "guia" ? "Guía" : "Chofer"}. ${uno.usado ? `Lo usó el ${momento(uno.usado)}` : "Todavía no lo ha usado"}`)),
+      h("span", { className: "ea-opciones" },
+        h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, paraGuia(uno)) }, "WhatsApp"),
+        boton("Copiar", (evento) => copiar(urlGuia(uno.codigo), evento.currentTarget), "ea-chico"),
+        dueno && accion("Cambiar enlace", "equipo", () => (confirm(`El enlace actual de ${uno.nombre} dejará de funcionar. ¿Lo cambio?`) ? { codigo: uno.codigo } : null), pintarMapa, "ea-chico")))))
+    filtrarEquipo()
+    ponerAlfileres(grupos, ahora)
+  }
+
+  async function abrirMapa() {
+    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, listaGrupos, cajaEquipo))
+    clearInterval(relojMapa)
+    encuadrado = false
+    const refrescarMapa = async () => {
+      if (!vistaMapa.isConnected) return clearInterval(relojMapa)
+      // Con un menú abierto o escribiendo, la lista espera para no moverse bajo el dedo.
+      if (document.hidden || filasEquipo.contains(document.activeElement)) return
+      try {
+        pintarMapa(await pedir("mapa"))
+      } catch (error) {
+        if (!listaGrupos.children.length) listaGrupos.replaceChildren(h("p", { className: "ea-vacio ea-falla" }, error.message))
+      }
+    }
+    relojMapa = setInterval(refrescarMapa, 15000)
+    await Promise.all([refrescarMapa(), prepararMapa().catch(() => lienzo.replaceChildren(h("p", { className: "ea-vacio" }, "No se pudo cargar el mapa. La lista de grupos sí está al día.")))])
+    if (mapa) refrescarMapa()
+  }
+
   // ------------------------------------------------------------- Cambios
 
   const historia = h("div", { className: "ea-hoja" })
@@ -1009,7 +1130,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -1021,6 +1142,7 @@
     if (clave === "entradas") cargarEntradas()
     if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
     if (clave === "ingresadas") abrirVista(vistaIngresadas, "ingresadas", pintarIngresadas)
+    if (clave === "mapa") abrirMapa()
     if (clave === "hoteles") abrirVista(vistaHoteles, "hoteles", pintarHoteles)
   }
 
@@ -1057,7 +1179,7 @@
     cargarCorreos()
     // Los correos del agente traen aquí directo.
     const enlace = new URLSearchParams(location.search)
-    const vista = ["ingresadas", "hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
+    const vista = ["mapa", "ingresadas", "hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
     if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
     else if (enlace.has("reparto")) abrirReparto()
     else if (vista) mostrar(vista)
