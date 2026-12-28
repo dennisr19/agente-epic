@@ -1,4 +1,5 @@
 import { leerReserva } from "./ia.js"
+import { refrescar } from "./refrescar.js"
 import { simplificar } from "./texto.js"
 import { momentoSalida } from "./tiempo.js"
 
@@ -26,6 +27,13 @@ const alias = new Map(
   Object.entries(NOMBRES_WEB).map(([web, epic]) => [simplificar(web), simplificar(epic)]),
 )
 
+/** Más personas de las que lleva un solo guía. */
+const GRUPO_GRANDE = 15
+const ANTICIPACION = 12 * 60 * 60 * 1000
+
+const nocheEnviada = async (env, fecha) =>
+  Boolean(await env.DB.prepare("SELECT fecha FROM agente_noches WHERE fecha = ?").bind(fecha).first())
+
 function buscar(catalogo, nombre) {
   if (!nombre) return undefined
   const clave = simplificar(nombre)
@@ -40,13 +48,21 @@ const autorizado = (env, remitente) =>
     .some((valor) => (valor.includes("@") ? remitente === valor : remitente.endsWith(`@${valor}`)))
 
 async function repetida(env, datos, tour) {
-  const fila = await env.DB.prepare(
-    `SELECT id FROM reservations WHERE organization_id = ? AND date = ? AND tour_id = ?
-     AND status <> 'cancelled' AND lower(customer_name) = lower(?) LIMIT 1`,
+  const { results } = await env.DB.prepare(
+    `SELECT code, customer_name, note FROM reservations WHERE organization_id = ? AND date = ? AND tour_id = ?
+     AND status <> 'cancelled'`,
   )
-    .bind(env.ORGANIZACION_ID, datos.fecha, tour.id, datos.cliente)
-    .first()
-  return Boolean(fila)
+    .bind(env.ORGANIZACION_ID, datos.fecha, tour.id)
+    .all()
+  const palabras = (nombre) => simplificar(nombre ?? "").split(" ")
+  const nombre = palabras(datos.cliente)
+  // "Ana Pérez" y "Ana Perez Mora" son la misma persona; el correo o el teléfono también la delatan.
+  return results.find(({ customer_name, note }) => {
+    const otro = palabras(customer_name)
+    const [corto, largo] = nombre.length < otro.length ? [nombre, otro] : [otro, nombre]
+    const mismoDato = [datos.correo, datos.telefono].some((dato) => dato && note?.toLowerCase().includes(dato.toLowerCase()))
+    return mismoDato || (corto.length > 1 ? corto.every((palabra) => largo.includes(palabra)) : nombre.join(" ") === otro.join(" "))
+  })
 }
 
 /** Que la hora esté escrita en el correo: un modelo puede inventar la que falta. */
@@ -59,6 +75,7 @@ function horaEscrita(cuerpo, hora) {
 
 /** Que el tour ya haya salido otras veces cerca de esa hora: el cliente la elige sin saber el horario. */
 async function horaHabitual(env, tour, hora) {
+  if (/noct/i.test(tour.name) && hora < "16:00") return false
   const minutos = (campo) => `(substr(${campo}, 1, 2) * 60 + substr(${campo}, 4, 2))`
   const fila = await env.DB.prepare(
     `SELECT count(*) AS veces FROM reservations WHERE organization_id = ?1 AND tour_id = ?2
@@ -87,7 +104,12 @@ async function motivoDeRevision(env, correo, datos, tour, ahora) {
   if (!horaEscrita(correo.cuerpo, datos.hora)) return "La hora no está clara en el correo."
   if (!autorizado(env, correo.remitente)) return "El remitente no está autorizado."
   if (!(await horaHabitual(env, tour, datos.hora))) return `${tour.name} no suele salir a las ${datos.hora}.`
-  if (await repetida(env, datos, tour)) return "Parece repetida: ya existe una reserva igual."
+  if (datos.duda) return datos.duda
+  if (datos.personas > GRUPO_GRANDE) return `Es un grupo de ${datos.personas} personas: confirma cupo y guías.`
+  const igual = await repetida(env, datos, tour)
+  if (igual) return `Parece repetida: ya existe la reserva ${igual.code} de ${igual.customer_name}.`
+  if (salida - ahora < ANTICIPACION || (await nocheEnviada(env, datos.fecha)))
+    return "La operación de ese día ya se preparó o la salida está muy cerca. Regístrala y avisa al guía."
   return null
 }
 
@@ -152,9 +174,16 @@ export async function procesarCorreos(env, ahora) {
       await cerrar(env, correo.id, "descartado", "Publicidad.", datos, null, ahora).run()
       continue
     }
+    if (/^(test|prueba|asdf)( (test|prueba|asdf))*$/.test(simplificar(datos?.cliente ?? ""))) {
+      await cerrar(env, correo.id, "descartado", "Es una prueba del formulario.", datos, null, ahora).run()
+      continue
+    }
     const tour = buscar(tours.results, datos?.tours[0])
     const motivo = await motivoDeRevision(env, correo, datos, tour, ahora)
     if (motivo) await cerrar(env, correo.id, "revisar", motivo, datos, null, ahora).run()
-    else await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora)
+    else {
+      await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora)
+      await refrescar(env)
+    }
   }
 }

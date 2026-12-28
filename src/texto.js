@@ -14,6 +14,13 @@ export function textoDeHtml(html) {
     .trim()
 }
 
+/** Las tarjetas y los pasaportes no llegan a la IA ni se guardan en Epic. */
+export const sinDocumentos = (valor) =>
+  String(valor ?? "")
+    .replace(/(?<![\d+])(?:\d[ -]?){12,18}\d(?!\d)/g, "[tarjeta oculta]")
+    .replace(/\b(cvv|cvc|exp(?:iry)?|vence)\b\W{0,3}\d[\d/-]*/gi, "$1 [oculto]")
+    .replace(/\b(pass?port|pasaporte)\b((?:\s+(?:is|es|number|no|n[uú]mero))*\W{0,4})(?=\w*\d)[a-z0-9]{5,}/gi, "$1$2[oculto]")
+
 export const escaparHtml = (valor) =>
   String(valor).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 

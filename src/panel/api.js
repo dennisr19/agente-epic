@@ -3,6 +3,7 @@ import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { guardarOperacion, mensajes, verOperacion } from "./operacion.js"
+import { refrescar } from "../refrescar.js"
 import { planear } from "./plan.js"
 import { buscarReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
@@ -11,17 +12,6 @@ const FILAS_VISIBLES = 60
 
 const json = (datos, estado = 200) =>
   Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
-
-/** Lo mismo que hace Epic al guardar: avisar a su caché que las reservas y los catálogos cambiaron. */
-async function refrescar(env) {
-  const version = globalThis.process?.env?.OPEN_NEXT_BUILD_ID
-  if (!env.CACHE || !version) return
-  await Promise.all(
-    ["reservations", "catalogs"].map((etiqueta) =>
-      env.CACHE.put(`${version}/${etiqueta}:${env.ORGANIZACION_ID}`, String(Date.now())),
-    ),
-  )
-}
 
 function verCatalogo(catalogos, { catalogo, nombre }) {
   const definicion = CATALOGOS[catalogo]

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { trabajar } from "../src/index.js"
-import { numeroWhatsApp } from "../src/texto.js"
+import { numeroWhatsApp, sinDocumentos } from "../src/texto.js"
 import { momentoSalida } from "../src/tiempo.js"
 import { d1 } from "./d1.js"
 
@@ -141,6 +141,8 @@ const revision = {
   "tour desconocido": [{ ...completa, tours: ["Volcán"] }, {}, /catálogo/],
   "salida pasada": [{ ...completa, fecha: "2027-01-02" }, {}, /ya pasó/],
   "fecha inexistente": [{ ...completa, fecha: "2027-02-30" }, {}, /no son válidas/],
+  "comentarios que contradicen el formulario": [{ ...completa, duda: "Pide otra fecha en los comentarios." }, {}, /otra fecha/],
+  "grupo grande": [{ ...completa, personas: 35 }, {}, /grupo de 35/],
   "remitente ajeno": [completa, { de: "x@evil-epicadventurescr.com" }, /no está autorizado/],
   "remitente falsificado": [completa, { auth: "mx.google.com; dmarc=fail" }, /no está autorizado/],
   "respuesta ilegible de la IA": [{ raro: true }, {}, /No se pudo leer/],
@@ -287,4 +289,34 @@ test("un equipo recibe un mensaje por persona y Pendiente cuenta como sin guía"
   assert.match(envios[1].texto, /Hola Jorge Conejo\..*T11/)
   assert.match(enviados.resend[0].subject, /4 salidas, 2 sin guía/)
   assert.match(enviados.resend[0].html, /<h3>Flaco<\/h3><p><b>Sin enviar:/)
+})
+
+test("reconoce la misma solicitud aunque escriban el nombre distinto", async () => {
+  recibir("n1", { ...completa, cliente: "Ana Pérez Mora", correo: "ana@example.com" })
+  recibir("n2", { ...completa, cliente: "Ana Perez", correo: null, telefono: null })
+  recibir("n3", { ...completa, cliente: "Luis Mora", correo: "ANA@example.com" })
+  recibir("n4", { ...completa, cliente: "Ana Gómez", correo: "otra@example.com", telefono: null })
+  await trabajar(env, TARDE)
+  assert.deepEqual(["n1", "n2", "n3", "n4"].map((id) => correo(id).estado), ["reservado", "revisar", "revisar", "reservado"])
+  assert.match(correo("n2").motivo, /T14 de Ana Pérez Mora/)
+})
+
+test("con la operación ya enviada, el dueño se entera en vez de quedar sin guía", async () => {
+  await trabajar(env, NOCHE)
+  recibir("t1", { ...completa, fecha: "2027-01-11" })
+  await trabajar(env, NOCHE + 300_000)
+  assert.equal(correo("t1").estado, "revisar")
+  assert.match(correo("t1").motivo, /avisa al guía/)
+})
+
+test("descarta las pruebas del formulario", async () => {
+  recibir("p1", { ...completa, cliente: "test test" })
+  await trabajar(env, TARDE)
+  assert.equal(correo("p1").estado, "descartado")
+})
+
+test("quita tarjetas y pasaportes, pero no teléfonos ni fechas", () => {
+  const limpio = sinDocumentos("Card 4111 1111 1111 1111 exp 10/29 cvv 123. My passport is X1234567. Phone +1 555 010 2000, 2027-01-20 07:30")
+  assert.doesNotMatch(limpio, /4111|10\/29|123\b|X1234567/)
+  assert.match(limpio, /\+1 555 010 2000, 2027-01-20 07:30/)
 })
