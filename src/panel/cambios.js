@@ -1,6 +1,7 @@
 import { simplificar } from "../texto.js"
 import { enCostaRica, momentoSalida } from "../tiempo.js"
 import { Aviso, CATALOGOS, resolver } from "./catalogo.js"
+import { anotar } from "./ingresadas.js"
 import { describirRegla, leerReglas } from "./cuentas.js"
 import { buscarReservas, filtroUtil, leerReservas, nombreDe, sinAsignar } from "./reservas.js"
 import { convertir, dolares, mostrar, NOMBRES, RESERVA } from "./valores.js"
@@ -336,14 +337,15 @@ export async function aprobar(env, { id, incluidos }, usuario, ahora) {
   const operaciones = Array.isArray(incluidos) ? todas.filter((_, indice) => incluidos.includes(indice)) : todas
   if (!operaciones.length) throw new Aviso("No elegiste ningún cambio.")
   await comprobar(env, operaciones)
+  const nuevas = operaciones.filter(({ tipo, tabla }) => tipo === "crear" && tabla === "reservations")
   const resumen =
     operaciones.length === 1 ? operaciones[0].titulo : `${operaciones.length} registros: ${operaciones[0].titulo} y otros`
   await env.DB.batch([
     env.DB.prepare("UPDATE agente_cambios SET estado = 'guardado', guardado_en = ?, detalle = ?, resumen = ? WHERE id = ?")
       .bind(ahora, JSON.stringify(operaciones), resumen, cambio.id),
     ...operaciones.map((operacion) => escribir(env, operacion, ahora)),
+    ...nuevas.map(({ id: reserva }) => anotar(env, reserva, usuario, ahora)),
   ])
-  const nuevas = operaciones.filter(({ tipo, tabla }) => tipo === "crear" && tabla === "reservations")
   const codigos = []
   for (const { id: reserva } of nuevas)
     codigos.push((await env.DB.prepare("SELECT code FROM reservations WHERE id = ?").bind(reserva).first())?.code)

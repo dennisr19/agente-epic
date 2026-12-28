@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { ajustes, conAgente } from "../src/epic.js"
+import { verIngresadas } from "../src/panel/ingresadas.js"
+import { preparar } from "./base.js"
 
 const minuto = (valor) => ({ scheduledTime: Date.UTC(2026, 11, 28, 20, valor) })
 
@@ -39,4 +41,32 @@ test("no pasa WhatsApp al agente mientras esté en modo de prueba", () => {
   assert.ok(!conectado({}))
   assert.ok(!conectado({ RECEPTION_WHATSAPP_MODE: "live", RECEPTION_WHATSAPP_PHONE_ID: "1414005261806198" }))
   assert.ok(conectado({ RECEPTION_WHATSAPP_MODE: "live", RECEPTION_WHATSAPP_PHONE_ID: "2" }))
+})
+
+test("anota quién ingresó una reserva en el formulario de Epic", async () => {
+  const { base, env } = preparar()
+  base.exec(`INSERT INTO "user" VALUES ('u1','Ana Mora','ana@epic.test','org_epic_ops')`)
+  const guardar = (id, creada) => base.prepare("INSERT INTO reservations (id, organization_id, code, date, customer_name, people, tour_id, created_at) VALUES (?, 'org_epic_ops', ?, '2027-02-01', 'Huésped', 2, 't1', ?)").run(id, `T${id}`, creada)
+  guardar("res_vieja", Date.now() - 60_000)
+  const epic = {
+    async fetch(peticion) {
+      if (new URL(peticion.url).pathname === "/api/auth/get-session")
+        return Response.json(peticion.headers.get("cookie") === "s=1" ? { user: { email: "ana@epic.test", organizationId: "org_epic_ops" } } : null)
+      await peticion.text()
+      for (const id of ["res_nueva", "res_hotel_1"]) guardar(id, Math.floor(Date.now() / 1000) * 1000)
+      return new Response(null, { status: 303 })
+    },
+  }
+  const enviar = async (cookie) => {
+    const espera = []
+    await conAgente(epic).fetch(new Request("https://epic.test/reservas/nueva", { method: "POST", body: "x", headers: { cookie } }), { DB: env.DB }, { waitUntil: (promesa) => espera.push(promesa) })
+    await Promise.all(espera)
+    return base.prepare("SELECT reserva_id, usuario FROM agente_autores").all().map((fila) => ({ ...fila }))
+  }
+  assert.deepEqual(await enviar("s=1"), [{ reserva_id: "res_nueva", usuario: "ana@epic.test" }])
+  const { reservas } = await verIngresadas({ ...env, ORGANIZACION_ID: "org_epic_ops" })
+  const ver = (id) => reservas.find((fila) => fila.id === id)
+  assert.deepEqual([ver("res_nueva").quien, ver("res_nueva").medio, ver("res_vieja").quien, reservas.at(-1).id], ["Ana Mora", "epic", null, "res_vieja"])
+  base.exec("DELETE FROM agente_autores; DELETE FROM reservations")
+  assert.deepEqual(await enviar("otra"), [])
 })

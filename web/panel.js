@@ -711,6 +711,59 @@
     }
   }
 
+  // ---------------------------------------------------------- Ingresadas
+
+  const vistaIngresadas = h("div", { className: "ea-hoja" })
+  const MEDIOS = { hotel: "Enlace del hotel", epic: "Formulario de Epic", chat: "Chat del agente", web: "Página web", whatsapp: "WhatsApp" }
+  const PERIODOS = [["Hoy", 1], ["Últimos 7 días", 7], ["Últimos 30 días", 30], ["Todas", 0]]
+  const verPor = { dias: 7, medio: "", texto: "" }
+  const horaDe = (ms) => new Date(ms).toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })
+  const diaDe = (ms) => new Date(ms - 6 * 3600000).toISOString().slice(0, 10)
+  const plano = (texto) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const quienFue = ({ quien, medio }) => quien ?? { web: "El cliente", whatsapp: "Recepcionista automático" }[medio] ?? "Sin nombre guardado"
+
+  function filaIngresada(una) {
+    const nombre = quienFue(una)
+    const situacion = una.cancelada ? "Cancelada" : una.medio !== "hotel" ? "Confirmada" : una.recibida ? `Recibida por ${una.por ?? "Epic"}` : "Por recibir"
+    return h("a", { className: "ea-ingreso", href: `/reservas/${una.id}/editar` },
+      h("p", {}, h("span", { className: "ea-tenue" }, "Ingresó "), h("strong", { className: "ea-numero" }, horaDe(una.ingresada))),
+      h("div", {}, h("strong", {}, `${una.cliente}, ${una.personas} pax`), h("p", {}, [una.tour ?? "Sin tour", fechaLarga(una.fecha), una.hora].filter(Boolean).join(", ")), h("p", { className: "ea-tenue" }, [una.codigo, una.hotel].filter(Boolean).join(", "))),
+      h("div", { className: "ea-quien" }, h("span", { className: "ea-cara", "aria-hidden": "true" }, una.quien ? una.quien.split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("") : "?"), h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, MEDIOS[una.medio]))),
+      h("span", { className: una.cancelada ? "ea-falla" : situacion === "Por recibir" ? "ea-aviso" : "ea-tenue" }, situacion))
+  }
+
+  function pintarIngresadas({ reservas, completa }) {
+    const resultado = h("div", { className: "ea-dias" })
+    const medios = h("div", { className: "ea-opciones" })
+    const pintar = () => {
+      const desde = verPor.dias && mover(hoyEnCostaRica(), 1 - verPor.dias)
+      const palabras = plano(verPor.texto).split(/\s+/).filter(Boolean)
+      const delPeriodo = reservas.filter((una) => {
+        const todo = plano([una.cliente, una.codigo, una.hotel, una.tour, quienFue(una)].join(" "))
+        return (!desde || diaDe(una.ingresada) >= desde) && palabras.every((palabra) => todo.includes(palabra))
+      })
+      const hay = Object.keys(MEDIOS).filter((medio) => medio === verPor.medio || delPeriodo.some((una) => una.medio === medio))
+      medios.replaceChildren(...["", ...hay].map((medio) => h("button", { type: "button", className: "ea-boton ea-chico ea-filtro", "aria-pressed": String(verPor.medio === medio), onclick: () => { verPor.medio = medio; pintar() } },
+        medio ? MEDIOS[medio] : "Todas", h("span", { className: "ea-tenue" }, String(delPeriodo.filter((una) => !medio || una.medio === medio).length)))))
+      const filas = delPeriodo.filter(({ medio }) => !verPor.medio || medio === verPor.medio)
+      const dias = [...new Set(filas.map(({ ingresada }) => diaDe(ingresada)))]
+      resultado.replaceChildren(...dias.map((dia) => {
+        const suyas = filas.filter(({ ingresada }) => diaDe(ingresada) === dia)
+        return h("section", { className: "ea-dia" },
+          h("h2", {}, dia === hoyEnCostaRica() ? "Hoy" : fechaLarga(dia), h("span", { className: "ea-tenue" }, ` ${cuenta(suyas.length, "reserva", "reservas")}, ${suyas.reduce((suma, { personas }) => suma + personas, 0)} pax`)),
+          h("div", { className: "ea-tarjeta" }, suyas.map(filaIngresada)))
+      }))
+      if (!dias.length) resultado.append(h("p", { className: "ea-tarjeta ea-vacio" }, palabras.length ? "No hay reservas con esa búsqueda en este período." : "No entraron reservas en este período."))
+      if (!completa && !verPor.dias) resultado.append(h("p", { className: "ea-tenue" }, `Se muestran las ${reservas.length} más recientes.`))
+    }
+    vistaIngresadas.replaceChildren(
+      h("div", { className: "ea-barra" },
+        h("input", { type: "search", value: verPor.texto, placeholder: "Buscar persona, huésped o código", "aria-label": "Buscar una reserva ingresada", oninput: (evento) => { verPor.texto = evento.target.value; pintar() } }),
+        h("select", { "aria-label": "Período", onchange: (evento) => { verPor.dias = Number(evento.target.value); pintar() } }, PERIODOS.map(([nombre, dias]) => h("option", { value: dias, selected: dias === verPor.dias }, nombre)))),
+      medios, resultado)
+    pintar()
+  }
+
   // ------------------------------------------------------------- Hoteles
 
   const vistaHoteles = h("div", { className: "ea-hoja" })
@@ -771,7 +824,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -782,6 +835,7 @@
     if (clave === "cambios") cargarHistoria()
     if (clave === "entradas") cargarEntradas()
     if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
+    if (clave === "ingresadas") abrirVista(vistaIngresadas, "ingresadas", pintarIngresadas)
     if (clave === "hoteles") abrirVista(vistaHoteles, "hoteles", pintarHoteles)
   }
 
@@ -815,7 +869,7 @@
     cargarCorreos()
     // Los correos del agente traen aquí directo.
     const enlace = new URLSearchParams(location.search)
-    const vista = ["hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
+    const vista = ["ingresadas", "hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
     if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
     else if (enlace.has("reparto")) abrirReparto()
     else if (vista) mostrar(vista)

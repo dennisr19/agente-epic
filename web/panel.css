@@ -142,6 +142,17 @@ main section:has(#epic-message) { display: none; }
 .ea-fecha > span:empty { display: none; }
 .ea [hidden] { display: none; }
 @media (max-width: 760px) { .ea-pasajero:not(.ea-listo) { grid-template-columns: 1fr 1fr; } .ea-pasajero:not(.ea-listo) label:first-child { grid-column: 1 / -1; } .ea-pestanas { overflow-x: auto; padding-bottom: 1px; } .ea-pestanas button { white-space: nowrap; } }
+.ea-barra select { width: auto; min-height: 42px; }
+.ea-filtro[aria-pressed="true"] { border-color: var(--primary); background: var(--accent); color: var(--accent-foreground); }
+.ea-ingreso { display: grid; grid-template-columns: 92px minmax(0, 1fr) 230px 150px; align-items: center; gap: 4px 20px; padding: 13px 16px; border-top: 1px solid var(--border); color: inherit; text-decoration: none; font-size: 14px; }
+.ea-ingreso:first-child { border-top: 0; }
+.ea-ingreso:hover { background: var(--muted); }
+.ea-ingreso div { min-width: 0; overflow-wrap: anywhere; }
+.ea-ingreso > div > strong { font-size: 15px; }
+.ea-ingreso > :last-child { text-align: right; }
+.ea-quien { display: flex; align-items: center; gap: 10px; }
+.ea-cara { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); font-size: 13px; font-weight: 700; }
+@media (max-width: 760px) { .ea-ingreso { grid-template-columns: minmax(0, 1fr) auto; } .ea-ingreso > div { grid-column: 1 / -1; } .ea-ingreso > :last-child { grid-area: 1 / 2; } }
 .ea-acciones { flex-wrap: wrap; }
 .ea [hidden] { display: none; }
 .ea-pestanas b { margin-left: 8px; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--accent); color: var(--accent-foreground); }

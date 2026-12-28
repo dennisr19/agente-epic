@@ -1,6 +1,6 @@
 import { atenderHotel } from "./hoteles.js"
 import { trabajar } from "./index.js"
-import { atender } from "./panel/api.js"
+import { anotarAutor, atender } from "./panel/api.js"
 
 /** WhatsApp se usa solo con la línea oficial conectada: ni en modo de prueba ni con el número de prueba de Meta. */
 const whatsapp = (env) =>
@@ -67,7 +67,10 @@ export const conAgente = (epic, panel) => ({
       return atenderHotel(ajustes(env), peticion)
     }
     if (pathname.startsWith("/api/agente/")) return atender(epic, ajustes(env), peticion, env, ctx)
+    // El cuerpo lo lee Epic; para saber quién es, basta con la cookie.
+    const formulario = peticion.method === "POST" && pathname === "/reservas/nueva" && { desde: Date.now(), copia: new Request(peticion.url, { headers: { cookie: peticion.headers.get("cookie") ?? "" } }) }
     const respuesta = await epic.fetch(peticion, env, ctx)
+    if (formulario) ctx.waitUntil(anotarAutor(epic, ajustes(env), formulario.copia, env, ctx, formulario.desde))
     const esPagina = respuesta.headers.get("content-type")?.startsWith("text/html") && !pathname.startsWith("/sign-in")
     return esPagina ? conPanel(respuesta) : respuesta
   },

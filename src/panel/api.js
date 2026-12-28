@@ -5,6 +5,7 @@ import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { administrarEnlace, ajustar, descartar, escribirCliente, responderPedido, verControl, verHoteles } from "./control.js"
 import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
+import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { pedidosNuevos } from "../hoteles.js"
@@ -186,6 +187,7 @@ const rutas = {
     return respuesta
   },
   "POST compra": ({ env, catalogos, usuario, ahora, cuerpo }) => marcarCompra(env, catalogos, cuerpo, usuario, ahora),
+  "GET ingresadas": ({ env }) => verIngresadas(env),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {
     const manana = sumarDias(enCostaRica(ahora).fecha, 1)
@@ -211,6 +213,19 @@ async function sesion(epic, peticion, entorno, ctx) {
   const url = new URL("/api/auth/get-session", peticion.url)
   const respuesta = await epic.fetch(new Request(url, { headers: { cookie: peticion.headers.get("cookie") ?? "" } }), entorno, ctx)
   return respuesta.ok ? (await respuesta.json())?.user : null
+}
+
+/** Epic no guarda quién ingresa una reserva: al terminar su formulario, se anota a quien tiene la sesión. */
+export async function anotarAutor(epic, env, peticion, entorno, ctx, desde) {
+  try {
+    const nuevas = await sinAutor(env, desde)
+    if (!nuevas.length) return
+    const usuario = await sesion(epic, peticion, entorno, ctx)
+    if (usuario?.organizationId !== env.ORGANIZACION_ID) return
+    await env.DB.batch(nuevas.map((id) => anotar(env, id, usuario.email, Date.now())))
+  } catch (error) {
+    console.error(JSON.stringify({ evento: "autor:falla", error: String(error) }))
+  }
 }
 
 /** Las rutas del panel. Cada una comprueba la sesión de Epic, como sus propias acciones. */
