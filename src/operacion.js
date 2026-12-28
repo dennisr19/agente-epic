@@ -143,7 +143,7 @@ function bloqueGuia(filas, envios) {
 }
 
 /** El correo de la noche al dueño: quién lleva qué y lo que quedó sin resolver. */
-export async function avisarNoche(env, ahora) {
+export async function avisarNoche(env, ahora, fallas = []) {
   if (!puedeAvisar(env)) return
   const { fecha: hoy } = enCostaRica(ahora)
   const noche = await env.DB.prepare(
@@ -173,6 +173,9 @@ export async function avisarNoche(env, ahora) {
       sinGuia.length ? `<h3>Sin guía asignado</h3>${lista(sinGuia)}` : "",
       ...[...porGuia(filas)].map(([guia, suyas]) => bloqueGuia(suyas, envios.filter(({ guia_id }) => guia_id === guia))),
       `<p>Correos de reserva en las últimas 24 horas: ${total("reservado")} registrados, ${total("revisar")} por revisar, ${total("descartado")} descartados.</p>`,
+      fallas.includes("importarCorreos")
+        ? "<p><b>No pude leer Gmail.</b> Revisa los correos de reserva a mano hasta reconectarlo.</p>"
+        : "",
     ].join(""),
   })
   await env.DB.prepare("UPDATE agente_noches SET avisado_en = ? WHERE fecha = ?").bind(ahora, fecha).run()

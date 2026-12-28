@@ -20,7 +20,7 @@ export async function trabajar(env, ahora = Date.now()) {
   try {
     for (const [nombre, tarea] of Object.entries(tareas)) {
       try {
-        await tarea(env, ahora)
+        await tarea(env, ahora, fallas)
       } catch (error) {
         fallas.push(nombre)
         console.error(JSON.stringify({ evento: "agente:falla", tarea: nombre, error: String(error) }))

@@ -206,6 +206,7 @@ test("si Gmail falla, la operación de la noche sale igual", async () => {
   fallar.add("oauth2.googleapis.com")
   assert.deepEqual(await trabajar(env, NOCHE), ["importarCorreos"])
   assert.equal(enviados.resend.length, 1)
+  assert.match(enviados.resend[0].html, /No pude leer Gmail/)
 })
 
 test("antes de la hora autorizada no se envía nada", async () => {
