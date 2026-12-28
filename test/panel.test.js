@@ -219,6 +219,8 @@ test("completa de quién es el pago y qué período se pidió", () => {
     completarPagos(catalogos, { intencion: "cambiar", cambios: [{ accion: "regla_pago", nombre }] }, texto, AHORA).cambios[0].catalogo
   assert.equal(regla("Los Altos", "Los Altos gana 10%"), "agente")
   assert.equal(regla("Jorge", "a Jorge 50 por salida"), "guia")
+  const hotel = { intencion: "cambiar", cambios: [{ accion: "regla_pago", catalogo: "hotel", nombre: "Los Altos" }] }
+  assert.equal(completarPagos(catalogos, hotel, "Los Altos gana 10% de comisión", AHORA).cambios[0].catalogo, "agente")
   assert.equal(regla("César", "a César 50 por salida"), null)
 })
 

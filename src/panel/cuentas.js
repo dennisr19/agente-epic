@@ -104,7 +104,7 @@ export function completarPagos(catalogos, plan, texto, ahora) {
     return posibles.length === 1 ? posibles[0] : null
   }
   if (plan.intencion === "deuda") {
-    plan.catalogo ??= dicho
+    if (!COLUMNAS[plan.catalogo]) plan.catalogo = dicho
     if (/\beste mes\b/i.test(texto)) plan.desde ??= `${enCostaRica(ahora).fecha.slice(0, 7)}-01`
   }
   for (const cambio of Array.isArray(plan.cambios) ? plan.cambios : []) {
@@ -121,7 +121,8 @@ export function completarPagos(catalogos, plan, texto, ahora) {
       cambio.catalogo = tipo
       cambio.campos = cambio.campos?.filter(({ campo, valor }) => campo !== "tour" || !simplificar(String(valor)).includes(simplificar(name)))
     }
-    cambio.catalogo ??= dicho ?? deQuien(cambio.nombre)
+    // "Los Altos" también es un hotel, pero un pago solo puede ser de un guía o de un agente.
+    if (!COLUMNAS[cambio.catalogo]) cambio.catalogo = dicho ?? deQuien(cambio.nombre)
   }
   return plan
 }
