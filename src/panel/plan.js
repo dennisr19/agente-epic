@@ -18,7 +18,7 @@ const catalogo = { type: ["string", "null"], enum: ["tour", "guia", "chofer", "h
 export const ESQUEMA = {
   type: "object",
   properties: {
-    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "cambiar", "responder"] },
+    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "whatsapp", "cambiar", "responder"] },
     mensaje: texto,
     filtro,
     catalogo,
@@ -65,6 +65,7 @@ intencion:
 - cierre: cuentas, ganancia o utilidad de una semana o un período. Usa desde y hasta; déjalos null si no dicen cuándo.
 - ver_catalogo: datos de un tour, guía, chofer, hotel o agente. Usa catalogo y nombre (null para la lista).
 - operacion: preparar, armar, repartir o ver la operación de un día, o asignar guías a todas las salidas de un día sin decir quién. Pon la fecha en desde; si no dicen el día, mañana.
+- whatsapp: mandarle, enviarle o pasarle por WhatsApp a quien escribe la operación o el resumen de un día ("mándame", "envíame", "a mi WhatsApp"). Pon la fecha en desde; si no dicen el día, mañana. Si es para los guías, es operacion.
 - cambiar: crear o modificar cualquier dato. Usa cambios.
 - responder: saludos, dudas sobre qué sabes hacer, o cuando falta algo para entender. Escribe mensaje, corto y en español. Nunca digas que hiciste un cambio.
 

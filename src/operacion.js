@@ -56,6 +56,37 @@ const describir = (salida) =>
     .join(", ")
     .replace(/\s+/g, " ")
 
+/** La operación de un día en un solo mensaje, para quien la pide desde el chat. */
+export async function resumenDelDia(env, fecha) {
+  const filas = await salidas(env, fecha)
+  if (!filas.length) return null
+  const grupos = new Map()
+  for (const fila of filas) {
+    const titulo = `${fila.time || "Hora por confirmar"} ${fila.tour?.trim() ?? "Tour por confirmar"}`
+    grupos.set(titulo, [...(grupos.get(titulo) ?? []), fila])
+  }
+  const reservas = `${filas.length} ${filas.length === 1 ? "reserva" : "reservas"}`
+  return [
+    `*Operación del ${fechaLegible(fecha)}*\n${reservas}, ${filas.reduce((suma, { people }) => suma + people, 0)} pax`,
+    ...[...grupos].map(([titulo, suyas]) =>
+      [
+        `*${titulo}*`,
+        ...suyas.map((fila) =>
+          [
+            `${fila.cliente}, ${fila.people} pax`,
+            fila.hotel,
+            fila.pickup_point && `recogida ${fila.pickup_point}`,
+            fila.guia ? `guía ${fila.guia}` : "SIN GUÍA",
+            fila.conductor && `chofer ${fila.conductor}`,
+          ]
+            .filter(Boolean)
+            .join(", "),
+        ),
+      ].join("\n"),
+    ),
+  ].join("\n\n")
+}
+
 /** Un guía con muchos tours recibe varios mensajes antes que uno cortado. */
 function repartir(filas) {
   const partes = []

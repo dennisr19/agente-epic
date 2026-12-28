@@ -272,3 +272,24 @@ test("guarda los pasajeros en la reserva, sin repetir, y anota la compra", async
   await marcarCompra(env, catalogos, { reserva: "f1", comprada: true }, YO, AHORA)
   assert.equal((await verEntradas(env, catalogos, AHORA)).reservas[1].compra.cantidad, 2)
 })
+
+test("prepara el resumen de un día para el WhatsApp de quien lo pide", async () => {
+  const pregunta = async (texto, intencion, usuario = YO, desde = "2027-01-12") => {
+    const mensajes = [{ rol: "usuario", texto }]
+    env.AI = { run: async () => ({ response: { intencion, desde } }) }
+    const epic = { fetch: async () => Response.json({ user: { email: usuario, name: "Jorge Dueño", organizationId: env.ORGANIZACION_ID } }) }
+    const peticion = new Request("https://epic.test/api/agente/chat", {
+      method: "POST", headers: { origin: "https://epic.test", "Content-Type": "application/json" }, body: JSON.stringify({ mensajes }),
+    })
+    return (await atender(epic, env, peticion, {}, {})).json()
+  }
+  env.CORREO_DUENO = YO
+  base.exec("UPDATE guides SET phone = '8888 1234' WHERE id = 'g2'")
+  const { whatsapp } = await pregunta("quiero enviarme un resumen al whatssap de la operación de mañana", "operacion")
+  assert.equal(whatsapp.telefono, "50688881234")
+  assert.match(whatsapp.texto, /^\*Operación del 12\/01\/2027\*\n3 reservas, 7 pax\n\n\*07:30 /)
+  assert.match(whatsapp.texto, /Juan Pérez, 2 pax, .*SIN GUÍA|Juan Pérez, 2 pax, SIN GUÍA/)
+  assert.equal((await pregunta("mándame la operación al whatsapp", "whatsapp", "otra@epic.test")).whatsapp.telefono, null)
+  assert.equal((await pregunta("manda la operación a los guías por whatsapp", "operacion")).operacion, "2027-01-12")
+  assert.match((await pregunta("mándame la operación al wasap", "whatsapp", YO, "2027-01-20")).texto, /No hay salidas confirmadas el 20\/01\/2027/)
+})

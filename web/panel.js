@@ -187,6 +187,12 @@
         h("header", {}, "Respuesta para el cliente"),
         h("div", { className: "ea-cambio" }, h("span", {}), h("p", {}, respuesta.copiar)),
         h("div", { className: "ea-pie" }, boton("Copiar respuesta", (evento) => copiar(respuesta.copiar, evento.currentTarget), "ea-chico"))),
+      respuesta.whatsapp && h("div", { className: "ea-propuesta" },
+        h("header", {}, "Para tu WhatsApp"),
+        h("div", { className: "ea-cambio" }, h("span", {}), h("p", { style: "white-space:pre-wrap" }, respuesta.whatsapp.texto)),
+        h("div", { className: "ea-pie" },
+          h("a", { className: "ea-boton ea-fuerte", target: "_blank", rel: "noreferrer", href: `https://wa.me/${respuesta.whatsapp.telefono ?? ""}?text=${encodeURIComponent(respuesta.whatsapp.texto)}` }, "Enviar a mi WhatsApp"),
+          boton("Copiar", (evento) => copiar(respuesta.whatsapp.texto, evento.currentTarget)))),
       respuesta.operacion && h("div", {}, boton("Abrir la operación", () => abrirOperacion(respuesta.operacion), "ea-fuerte")),
     )
   }

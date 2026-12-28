@@ -1,4 +1,5 @@
-import { enCostaRica, sumarDias } from "../tiempo.js"
+import { numeroWhatsApp, simplificar } from "../texto.js"
+import { enCostaRica, fechaLegible, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
@@ -8,7 +9,7 @@ import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./ent
 import { refrescar } from "../refrescar.js"
 import { pedidosNuevos } from "../hoteles.js"
 import { semanaPasada } from "../manana.js"
-import { marcarAbierto, verEnvios } from "../operacion.js"
+import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
 import { planear } from "./plan.js"
 import { buscarReservas, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
@@ -39,7 +40,17 @@ const respuestaCliente = (faltan) =>
 const AYUDA =
   "Puedo buscar reservas, crear o cambiar cualquier dato de Epic, preparar la operación de un día y decirte cuánto se le debe a un guía o a un agente. Antes de guardar siempre te enseño el cambio."
 
-export async function ejecutar(env, catalogos, plan, usuario, ahora) {
+/** El número del dueño está en su ficha de guía. Sin una sola ficha clara, WhatsApp pregunta a quién enviarlo. */
+function telefonoDueno(env, catalogos, usuario, nombre) {
+  if (!nombre || !esDueno(env, usuario)) return null
+  const fichas = catalogos.guia.filter(({ name, active }) => active && !name.includes("&") && simplificar(name).split(" ")[0] === simplificar(nombre))
+  return fichas.length === 1 ? numeroWhatsApp(fichas[0].phone) : null
+}
+
+/** "Mándame la operación al WhatsApp" es un mensaje para quien escribe, aunque el modelo solo oiga "operación". */
+const esParaMi = (texto) => /wh?at?s+\s?a+p+|[wg]u?asap/i.test(texto) && /operaci|salidas/i.test(texto) && /me\b|\bmi\b/i.test(texto) && !/gu[ií]a/i.test(texto)
+
+export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre) {
   const utiles = (Array.isArray(plan.cambios) ? plan.cambios : []).filter(
     (cambio) => cambio?.accion && (cambio.campos?.length || cambio.accion === "marcar_pago"),
   )
@@ -73,6 +84,15 @@ export async function ejecutar(env, catalogos, plan, usuario, ahora) {
       return cierre(env, catalogos, plan.desde && plan.hasta ? { desde: plan.desde, hasta: plan.hasta } : semanaPasada(ahora))
     case "operacion":
       return { operacion: plan.desde ?? sumarDias(enCostaRica(ahora).fecha, 1), texto: "Aquí está la operación con un guía propuesto para cada salida. Revísala y guárdala." }
+    case "whatsapp": {
+      const fecha = plan.desde ?? plan.filtro?.desde ?? sumarDias(enCostaRica(ahora).fecha, 1)
+      const resumido = await resumenDelDia(env, fecha)
+      if (!resumido) return { texto: `No hay salidas confirmadas el ${fechaLegible(fecha)}.` }
+      return {
+        texto: "Aquí está el resumen. Toca el botón y WhatsApp se abre con el mensaje escrito, solo falta enviarlo.",
+        whatsapp: { texto: resumido, telefono: telefonoDueno(env, catalogos, usuario, nombre) },
+      }
+    }
     default:
       return { texto: plan.mensaje?.trim() || AYUDA }
   }
@@ -91,7 +111,7 @@ function leerConversacion(entrada) {
 }
 
 const rutas = {
-  async "POST chat"({ env, catalogos, usuario, ahora, cuerpo }) {
+  async "POST chat"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
     const conversacion = leerConversacion(cuerpo.mensajes)
     let plan
     try {
@@ -99,8 +119,9 @@ const rutas = {
     } catch {
       throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
     }
+    if (plan.intencion !== "cambiar" && esParaMi(conversacion.at(-1).content)) plan.intencion = "whatsapp"
     try {
-      return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora)
+      return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora, nombre)
     } catch (error) {
       if (error.faltan) return { texto: error.message, copiar: respuestaCliente(error.faltan) }
       throw error
