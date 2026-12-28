@@ -2,10 +2,11 @@ import { enCostaRica, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
-import { guardarOperacion, mensajes, verOperacion } from "./operacion.js"
+import { autorizarOperacion, esDueno, guardarOperacion, verOperacion } from "./operacion.js"
 import { refrescar } from "../refrescar.js"
+import { marcarAbierto, verEnvios } from "../operacion.js"
 import { planear } from "./plan.js"
-import { buscarReservas, tablaReservas } from "./reservas.js"
+import { buscarReservas, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
 
 const FILAS_VISIBLES = 60
@@ -115,9 +116,31 @@ const rutas = {
     await refrescar(env)
     return respuesta
   },
-  "GET mensajes": async ({ env, catalogos, url }) => ({ mensajes: await mensajes(env, catalogos, url.searchParams.get("fecha")) }),
+  async "POST autorizar"({ env, catalogos, usuario, ahora, cuerpo }) {
+    const respuesta = await autorizarOperacion(env, catalogos, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return respuesta
+  },
+  async "POST abierto"({ env, usuario, ahora, cuerpo }) {
+    if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño envía la operación.")
+    await marcarAbierto(env, String(cuerpo.fecha), String(cuerpo.guia), ahora)
+    return {}
+  },
+  "GET envios": async ({ env, usuario, url }) => ({
+    ...(await verEnvios(env, String(url.searchParams.get("fecha")))),
+    dueno: esDueno(env, usuario),
+  }),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
-  "GET hoy": ({ env, catalogos, ahora }) => resumen(env, catalogos, {}, ahora),
+  async "GET hoy"({ env, catalogos, ahora }) {
+    const manana = sumarDias(enCostaRica(ahora).fecha, 1)
+    const [hoy, filas, { autorizada, envios }] = await Promise.all([
+      resumen(env, catalogos, {}, ahora),
+      leerReservas(env, manana, manana),
+      verEnvios(env, manana),
+    ])
+    const salen = filas.some(({ status }) => status === "confirmed")
+    return { ...hoy, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }
+  },
   async "GET correos"({ env }) {
     const { results } = await env.DB.prepare(
       `SELECT asunto || char(10) || cuerpo AS texto, recibido_en AS recibido FROM agente_correos

@@ -35,5 +35,8 @@ test("conserva las páginas de Epic y corre el agente cada 5 minutos aunque fall
 test("no pasa WhatsApp al agente mientras esté en modo de prueba", () => {
   const env = { RECEPTION_WHATSAPP_TOKEN: "x", RESEND_API_KEY: "r" }
   assert.equal(ajustes(env).RESEND_API_KEY, "r")
-  assert.ok(!Object.keys(ajustes(env)).some((nombre) => nombre.startsWith("WHATSAPP")))
+  const conectado = (cambios) => Object.keys(ajustes({ ...env, ...cambios })).some((nombre) => nombre.startsWith("WHATSAPP"))
+  assert.ok(!conectado({}))
+  assert.ok(!conectado({ RECEPTION_WHATSAPP_MODE: "live", RECEPTION_WHATSAPP_PHONE_ID: "1414005261806198" }))
+  assert.ok(conectado({ RECEPTION_WHATSAPP_MODE: "live", RECEPTION_WHATSAPP_PHONE_ID: "2" }))
 })

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
 import { trabajar } from "../src/index.js"
+import { autorizarEnvios, marcarAbierto, verEnvios } from "../src/operacion.js"
 import { numeroWhatsApp, sinDocumentos } from "../src/texto.js"
 import { momentoSalida } from "../src/tiempo.js"
 import { d1 } from "./d1.js"
@@ -50,6 +51,7 @@ beforeEach(() => {
   base = new DatabaseSync(":memory:")
   base.exec(ESQUEMA)
   base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0003_autorizar.sql", import.meta.url), "utf8"))
   env = {
     DB: d1(base),
     ORGANIZACION_ID: "o",
@@ -196,38 +198,67 @@ test("antes de la hora autorizada no se envía nada", async () => {
   assert.equal(enviados.resend.length + enviados.meta.length, 0)
 })
 
-test("sin WhatsApp conectado, el dueño recibe los enlaces", async () => {
+const MANANA = "2027-01-11"
+const conWhatsapp = () =>
+  Object.assign(env, { WHATSAPP_TOKEN: "t", WHATSAPP_NUMERO_ID: "1", WHATSAPP_VERSION: "v24.0", WHATSAPP_PLANTILLA: "operacion_guia" })
+const estados = async () => Object.fromEntries((await verEnvios(env, MANANA)).envios.map(({ guia, estado }) => [guia, estado]))
+
+test("en la noche el dueño recibe el aviso y los guías nada, aunque WhatsApp esté conectado", async () => {
+  conWhatsapp()
   await trabajar(env, NOCHE)
   await trabajar(env, NOCHE + 300_000)
   assert.equal(enviados.meta.length, 0)
   assert.equal(enviados.resend.length, 1)
   const { subject, html } = enviados.resend[0]
-  assert.equal(subject, "Operación del 11/01/2027: 4 salidas, 1 sin guía")
-  assert.match(html, /https:\/\/wa\.me\/50688887777\?text=/)
-  assert.match(html, /no tiene un teléfono válido/)
+  assert.equal(subject, "Por autorizar: operación del 11/01/2027: 4 salidas, 1 sin guía")
+  assert.match(html, /operacion=2027-01-11/)
+  assert.match(html, /Sin número en Epic/)
   assert.match(html, /Ana &lt;Guía&gt;/)
-  assert.doesNotMatch(html, /T13/)
+  assert.doesNotMatch(html, /Cancelada/)
 })
 
-test("con WhatsApp conectado, cada guía recibe su operación una vez", async () => {
-  Object.assign(env, { WHATSAPP_TOKEN: "t", WHATSAPP_NUMERO_ID: "1", WHATSAPP_VERSION: "v24.0", WHATSAPP_PLANTILLA: "operacion_guia" })
+test("sin WhatsApp conectado, al autorizar quedan los mensajes para abrirlos a mano", async () => {
+  assert.deepEqual(await estados(), { "Ana <Guía>": "por_autorizar", Luis: "sin_telefono" })
+  await autorizarEnvios(env, MANANA, "dueno@example.com", TARDE)
+  assert.equal(enviados.meta.length, 0)
+  assert.equal((await estados())["Ana <Guía>"], "manual")
+  await marcarAbierto(env, MANANA, "g1", TARDE)
+  assert.equal((await estados())["Ana <Guía>"], "abierto")
   await trabajar(env, NOCHE)
-  await trabajar(env, NOCHE + 300_000)
+  assert.equal(enviados.resend[0].subject, "Operación del 11/01/2027: 4 salidas, 1 sin guía")
+})
+
+test("con WhatsApp conectado, autorizar envía una vez y después solo a quien le cambió algo", async () => {
+  conWhatsapp()
+  await autorizarEnvios(env, MANANA, "dueno@example.com", TARDE)
+  await autorizarEnvios(env, MANANA, "dueno@example.com", TARDE + 1000)
+  await trabajar(env, NOCHE)
   assert.equal(enviados.meta.length, 1)
   assert.equal(enviados.meta[0].to, "50688887777")
   const [nombre, fecha, tours] = enviados.meta[0].template.components[0].parameters.map(({ text }) => text)
-  assert.equal(nombre, "Ana <Guía>")
-  assert.equal(fecha, "11/01/2027")
-  assert.equal(tours, "T9, 07:30, Manuel Antonio, 2 pax, hotel Los Altos, conductor Chofer | T10, 13:00, Rainmaker, 3 pax, recogida Muelle")
-  assert.match(enviados.resend[0].html, /Enviado por WhatsApp/)
+  assert.deepEqual([nombre, fecha], ["Ana <Guía>", "11/01/2027"])
+  assert.equal(tours, "07:30, Manuel Antonio, Uno, 2 pax, hotel Los Altos, chofer Chofer | 13:00, Rainmaker, Dos, 3 pax, recogida Muelle")
+  assert.equal((await estados())["Ana <Guía>"], "enviado")
+
+  base.exec("UPDATE reservations SET time = '08:00' WHERE id = 'r1'")
+  assert.equal((await estados())["Ana <Guía>"], "por_autorizar")
+  assert.equal(enviados.meta.length, 1)
+  await autorizarEnvios(env, MANANA, "dueno@example.com", NOCHE + 1000)
+  assert.equal(enviados.meta.length, 2)
+
+  base.exec("UPDATE reservations SET guide_id = 'g2'")
+  await autorizarEnvios(env, MANANA, "dueno@example.com", NOCHE + 2000)
+  assert.match(enviados.meta[2].template.components[0].parameters[2].text, /ya no tienes salidas/)
 })
 
-test("si Meta rechaza el mensaje, no se reintenta y el dueño se entera", async () => {
-  Object.assign(env, { WHATSAPP_TOKEN: "t", WHATSAPP_NUMERO_ID: "1", WHATSAPP_VERSION: "v24.0", WHATSAPP_PLANTILLA: "operacion_guia" })
+test("si Meta rechaza el mensaje, no se reintenta solo y queda para enviarlo a mano", async () => {
+  conWhatsapp()
   fallar.add("graph.facebook.com")
-  await trabajar(env, NOCHE)
-  assert.equal(base.prepare("SELECT estado FROM agente_envios").get().estado, "manual")
-  assert.match(enviados.resend[0].html, /Falta enviarlo/)
+  await autorizarEnvios(env, MANANA, "dueno@example.com", TARDE)
+  assert.equal((await estados())["Ana <Guía>"], "manual")
+  fallar.clear()
+  await trabajar(env, TARDE + 300_000)
+  assert.equal(enviados.meta.length, 0)
 })
 
 test("sin claves no hace nada", async () => {
@@ -282,13 +313,14 @@ test("un equipo recibe un mensaje por persona y Pendiente cuenta como sin guía"
     UPDATE guides SET name = 'Ana Mora' WHERE id = 'g1';
     UPDATE reservations SET guide_id = 'g4' WHERE id = 'r3';
     UPDATE reservations SET guide_id = 'g5' WHERE id = 'r1'`)
+  await autorizarEnvios(env, MANANA, "dueno@example.com", TARDE)
   await trabajar(env, NOCHE)
   const envios = base.prepare("SELECT guia_id, texto FROM agente_envios ORDER BY guia_id").all()
   assert.deepEqual(envios.map(({ guia_id }) => guia_id), ["g1", "g3"])
-  assert.match(envios[0].texto, /T11.*T10/)
-  assert.match(envios[1].texto, /Hola Jorge Conejo\..*T11/)
+  assert.match(envios[0].texto, /Tres[^]*Dos/)
+  assert.match(envios[1].texto, /Hola Jorge Conejo\.[^]*Tres/)
   assert.match(enviados.resend[0].subject, /4 salidas, 2 sin guía/)
-  assert.match(enviados.resend[0].html, /<h3>Flaco<\/h3><p><b>Sin enviar:/)
+  assert.match(enviados.resend[0].html, /<h3>Flaco<\/h3><p>Sin número en Epic/)
 })
 
 test("reconoce la misma solicitud aunque escriban el nombre distinto", async () => {

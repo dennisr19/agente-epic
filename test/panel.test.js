@@ -6,7 +6,7 @@ import { atender, ejecutar } from "../src/panel/api.js"
 import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
 import { completarPagos } from "../src/panel/cuentas.js"
-import { guardarOperacion, verOperacion } from "../src/panel/operacion.js"
+import { autorizarOperacion, guardarOperacion, verOperacion } from "../src/panel/operacion.js"
 import { normalizarHora } from "../src/panel/valores.js"
 import { d1 } from "./d1.js"
 
@@ -47,7 +47,9 @@ const campos = (datos) => Object.entries(datos).map(([campo, valor]) => ({ campo
 beforeEach(async () => {
   base = new DatabaseSync(":memory:")
   base.exec(ESQUEMA)
+  base.exec(readFileSync(new URL("../migrations/0001_agente.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0002_panel.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0003_autorizar.sql", import.meta.url), "utf8"))
   env = { DB: d1(base), ORGANIZACION_ID: "o" }
   reserva("v1", "T1", "2027-01-02", "07:30", "Vieja Uno", 2, { guide_id: "g1", agent_id: "a2" })
   reserva("v2", "T2", "2027-01-02", "07:30", "Vieja Dos", 3, { guide_id: "g1" })
@@ -162,10 +164,9 @@ test("propone un guía libre por salida y guarda solo lo aprobado", async () => 
     ["Manuel Antonio Privado", 2, null, false],
   ])
   const asignaciones = salidas[0].reservas.map(({ id }) => ({ id, guia: "g1", chofer: null, antes: { guia: null, chofer: null } }))
-  const { texto, mensajes } = await guardarOperacion(env, catalogos, { fecha: "2027-01-12", asignaciones }, YO, AHORA)
+  const { texto } = await guardarOperacion(env, catalogos, { fecha: "2027-01-12", asignaciones }, YO, AHORA)
   assert.match(texto, /guardada/)
   assert.deepEqual(["f1", "f2", "f3"].map((id) => una(id).guide_id), ["g1", "g1", null])
-  assert.equal(mensajes[0].telefono, "50688887777")
   await assert.rejects(guardarOperacion(env, catalogos, { fecha: "2027-01-12", asignaciones }, YO, AHORA), /Alguien cambió/)
   const [cambio] = await historial(env)
   assert.equal(cambio.resumen, "Operación del 12/01/2027: 2 reservas")
@@ -236,4 +237,19 @@ test("un pago sin nombre no se aplica a todos si nadie lo dijo", () => {
   assert.deepEqual([altos.catalogo, altos.nombre, altos.campos.length], ["agente", "Los Altos", 2])
   assert.equal(regla("A todos los agentes les damos 10%").nombre, undefined)
   assert.throws(() => regla("gana 10%"), /A quién/)
+})
+
+test("solo el dueño autoriza, y solo lo que tiene en pantalla", async () => {
+  env.CORREO_DUENO = "Dueno@epic.test"
+  const fecha = "2027-01-12"
+  const { salidas } = await verOperacion(env, catalogos, fecha, AHORA)
+  const asignaciones = salidas.flatMap(({ guia, reservas }) => reservas.map(({ id }) => ({ id, guia, chofer: null })))
+  await assert.rejects(autorizarOperacion(env, catalogos, { fecha, asignaciones }, YO, AHORA), /Solo el dueño/)
+  await assert.rejects(autorizarOperacion(env, catalogos, { fecha, asignaciones: asignaciones.slice(1) }, "dueno@epic.test", AHORA), /Entró otra/)
+  await assert.rejects(autorizarOperacion(env, catalogos, { fecha: "2027-01-02", asignaciones: [] }, "dueno@epic.test", AHORA), /ya pasó/)
+  assert.equal(una("f1").guide_id, null)
+  const { autorizada, envios } = await autorizarOperacion(env, catalogos, { fecha, asignaciones }, "dueno@epic.test", AHORA)
+  assert.equal(autorizada.usuario, "dueno@epic.test")
+  assert.deepEqual(envios.map(({ guia, estado }) => [guia, estado]), [["César Ríos", "manual"]])
+  assert.match(envios[0].texto, /07:30, Manuel Antonio, Juan Pérez, 2 pax\n/)
 })

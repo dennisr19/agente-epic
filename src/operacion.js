@@ -21,7 +21,7 @@ function separarEquipo(fila, guias) {
 
 async function salidas(env, fecha) {
   const { results } = await env.DB.prepare(
-    `SELECT r.code, r.time, r.people, r.pickup_point, t.name AS tour, h.name AS hotel,
+    `SELECT r.code, r.time, r.customer_name AS cliente, r.people, r.pickup_point, t.name AS tour, h.name AS hotel,
        d.name AS conductor, g.id AS guia_id, g.name AS guia, g.phone AS telefono
      FROM reservations r
      LEFT JOIN tours t ON t.id = r.tour_id
@@ -44,12 +44,13 @@ async function salidas(env, fecha) {
 /** En una sola línea: las variables de una plantilla de Meta no admiten saltos. */
 const describir = (salida) =>
   [
-    `${salida.code}, ${salida.time || "hora por confirmar"}`,
+    salida.time || "Hora por confirmar",
     salida.tour ?? "tour por confirmar",
+    salida.cliente,
     `${salida.people} pax`,
     salida.hotel && `hotel ${salida.hotel}`,
     salida.pickup_point && `recogida ${salida.pickup_point}`,
-    salida.conductor && `conductor ${salida.conductor}`,
+    salida.conductor && `chofer ${salida.conductor}`,
   ]
     .filter(Boolean)
     .join(", ")
@@ -75,33 +76,106 @@ function porGuia(filas) {
   return grupos
 }
 
-/** A la hora autorizada, una vez por noche, prepara la operación de mañana. */
+/** A la hora fijada, una vez por noche, deja lista la operación de mañana para que el dueño la autorice. */
 export async function prepararNoche(env, ahora) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(env.HORA_GUIAS ?? "")) return
-  // Sin forma de avisar ni de enviar, la noche quedaría marcada como hecha sin que nadie se entere.
+  // Sin forma de avisar, la noche quedaría marcada como hecha sin que nadie se entere.
   if (!puedeAvisar(env)) return
   const { fecha: hoy, hora } = enCostaRica(ahora)
   if (hora < env.HORA_GUIAS) return
-  const fecha = sumarDias(hoy, 1)
-  if (await env.DB.prepare("SELECT 1 FROM agente_noches WHERE fecha = ?").bind(fecha).first()) return
-  const estado = whatsappListo(env) ? "pendiente" : "manual"
-  const envios = [...porGuia(await salidas(env, fecha))].flatMap(([guia, filas]) => {
-    const telefono = numeroWhatsApp(filas[0].telefono)
-    if (!telefono) return []
-    return repartir(filas).map((texto, indice) => {
-      const valores = [filas[0].guia, fechaLegible(fecha), texto]
-      const mensaje = `Hola ${valores[0]}. Esta es tu operación de Epic Adventures para el ${valores[1]}: ${texto}. Por favor, confirma que la recibiste.`
-      return env.DB.prepare(
-        `INSERT INTO agente_envios (id, fecha, guia_id, telefono, texto, valores, estado, creado_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-      ).bind(`${fecha}:${guia}:${indice}`, fecha, guia, telefono, mensaje, JSON.stringify(valores), estado, ahora)
-    })
-  })
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO agente_noches (fecha, creado_en) VALUES (?, ?)").bind(fecha, ahora),
-    ...envios,
-  ])
+  await env.DB.prepare("INSERT INTO agente_noches (fecha, creado_en) VALUES (?, ?) ON CONFLICT DO NOTHING")
+    .bind(sumarDias(hoy, 1), ahora)
+    .run()
 }
+
+const SIN_SALIDAS = "ya no tienes salidas asignadas ese día"
+
+/** Un mensaje por guía con lo que está guardado en Epic, comparado con lo último que se autorizó. */
+async function mensajesPorGuia(env, fecha) {
+  const [filas, { results: envios }] = await Promise.all([
+    salidas(env, fecha),
+    env.DB.prepare("SELECT * FROM agente_envios WHERE fecha = ? ORDER BY id").bind(fecha).all(),
+  ])
+  const grupos = porGuia(filas)
+  // Quien ya recibió su operación y se quedó sin salidas también tiene que saberlo.
+  for (const { guia_id, estado, abierto_en } of envios)
+    if (!grupos.has(guia_id) && (estado === "enviado" || abierto_en)) grupos.set(guia_id, [])
+  return [...grupos].map(([id, suyas]) => {
+    const previos = envios.filter(({ guia_id }) => guia_id === id)
+    const guia = suyas[0]?.guia ?? JSON.parse(previos[0].valores)[0]
+    const telefono = suyas.length ? numeroWhatsApp(suyas[0].telefono) : previos[0].telefono
+    const partes = suyas.length ? repartir(suyas) : [SIN_SALIDAS]
+    const mensajes = partes.map((parte) => ({
+      valores: [guia, fechaLegible(fecha), parte],
+      texto: [
+        `Hola ${guia}. Esta es tu operación de Epic Adventures para el ${fechaLegible(fecha)}:`,
+        ...parte.split(" | "),
+        "Por favor, confirma que la recibiste.",
+      ].join("\n"),
+    }))
+    const igual =
+      previos.length === mensajes.length &&
+      mensajes.every(({ texto }) => previos.some((previo) => previo.texto === texto && previo.telefono === telefono))
+    return { id, guia, telefono, mensajes, previos, igual }
+  })
+}
+
+/** Lo que ve el panel: si está autorizada, y cómo va el mensaje de cada guía. */
+export async function verEnvios(env, fecha) {
+  const [grupos, autorizada] = await Promise.all([
+    mensajesPorGuia(env, fecha),
+    env.DB.prepare("SELECT usuario, autorizado_en FROM agente_autorizaciones WHERE fecha = ?").bind(fecha).first(),
+  ])
+  return {
+    autorizada,
+    automatico: whatsappListo(env),
+    envios: grupos.map(({ id, guia, telefono, mensajes, previos, igual }) => ({
+      id,
+      guia,
+      telefono,
+      texto: mensajes.map(({ texto }) => texto).join("\n\n"),
+      estado: !telefono
+        ? "sin_telefono"
+        : !igual
+          ? "por_autorizar"
+          : previos.every(({ estado }) => estado === "enviado")
+            ? "enviado"
+            : previos.some(({ estado }) => estado === "manual")
+              ? previos.every(({ abierto_en }) => abierto_en) ? "abierto" : "manual"
+              : "enviando",
+    })),
+  }
+}
+
+/** La autorización del dueño: solo entonces se crean los envíos, y solo para quien tiene algo nuevo. */
+export async function autorizarEnvios(env, fecha, usuario, ahora) {
+  const estado = whatsappListo(env) ? "pendiente" : "manual"
+  const nuevos = (await mensajesPorGuia(env, fecha)).filter(
+    ({ telefono, igual, previos }) =>
+      telefono && (!igual || (estado === "pendiente" && previos.some((previo) => previo.estado === "manual" && !previo.abierto_en))),
+  )
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO agente_autorizaciones (fecha, usuario, autorizado_en) VALUES (?1, ?2, ?3)
+       ON CONFLICT (fecha) DO UPDATE SET usuario = ?2, autorizado_en = ?3`,
+    ).bind(fecha, usuario, ahora),
+    ...nuevos.flatMap(({ id, telefono, mensajes }) => [
+      env.DB.prepare("DELETE FROM agente_envios WHERE fecha = ? AND guia_id = ?").bind(fecha, id),
+      ...mensajes.map(({ texto, valores }, indice) =>
+        env.DB.prepare(
+          `INSERT INTO agente_envios (id, fecha, guia_id, telefono, texto, valores, estado, creado_en)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(`${fecha}:${id}:${indice}`, fecha, id, telefono, texto, JSON.stringify(valores), estado, ahora),
+      ),
+    ]),
+  ])
+  await enviarGuias(env)
+}
+
+export const marcarAbierto = (env, fecha, guia, ahora) =>
+  env.DB.prepare("UPDATE agente_envios SET abierto_en = ? WHERE fecha = ? AND guia_id = ? AND estado = 'manual'")
+    .bind(ahora, fecha, guia)
+    .run()
 
 /** Envía por la plantilla aprobada. Lo que falle pasa a envío manual: nunca se reintenta solo. */
 export async function enviarGuias(env) {
@@ -112,7 +186,12 @@ export async function enviarGuias(env) {
   for (const envio of results) {
     const marcar = (estado) =>
       env.DB.prepare("UPDATE agente_envios SET estado = ? WHERE id = ?").bind(estado, envio.id).run()
-    await marcar("enviando")
+    const tomado = await env.DB.prepare(
+      "UPDATE agente_envios SET estado = 'enviando' WHERE id = ? AND estado = 'pendiente' RETURNING id",
+    )
+      .bind(envio.id)
+      .first()
+    if (!tomado) continue
     let estado = "enviado"
     try {
       const respuesta = await fetch(
@@ -146,18 +225,6 @@ export async function enviarGuias(env) {
 
 const lista = (filas) => `<ul>${filas.map((fila) => `<li>${escaparHtml(describir(fila))}</li>`).join("")}</ul>`
 
-function bloqueGuia(filas, envios) {
-  const faltan = envios.filter(({ estado }) => estado !== "enviado")
-  const situacion = !envios.length
-    ? "<b>Sin enviar:</b> no tiene un teléfono válido en Configuración."
-    : faltan.length
-      ? `<b>Falta enviarlo:</b> ${faltan
-          .map(({ telefono, texto }) => `<a href="https://wa.me/${telefono}?text=${encodeURIComponent(texto)}">abrir WhatsApp con el mensaje</a>`)
-          .join(" · ")}`
-      : "Enviado por WhatsApp."
-  return `<h3>${escaparHtml(filas[0].guia)}</h3><p>${situacion}</p>${lista(filas)}`
-}
-
 /** El correo de la noche al dueño: quién lleva qué y lo que quedó sin resolver. */
 export async function avisarNoche(env, ahora, fallas = []) {
   if (!puedeAvisar(env)) return
@@ -169,9 +236,8 @@ export async function avisarNoche(env, ahora, fallas = []) {
     .first()
   if (!noche) return
   const { fecha } = noche
-  const { results: envios } = await env.DB.prepare("SELECT * FROM agente_envios WHERE fecha = ?").bind(fecha).all()
-  // Se espera a que salgan todos para que el correo diga qué pasó de verdad.
-  if (envios.some(({ estado }) => estado === "pendiente")) return
+  const { autorizada, envios } = await verEnvios(env, fecha)
+  const completa = autorizada && envios.every(({ estado }) => estado !== "por_autorizar")
   const { results: correos } = await env.DB.prepare(
     "SELECT estado, count(*) AS total FROM agente_correos WHERE procesado_en > ? GROUP BY estado",
   )
@@ -181,13 +247,19 @@ export async function avisarNoche(env, ahora, fallas = []) {
   const filas = await salidas(env, fecha)
   const sinGuia = filas.filter(({ guia_id }) => !guia_id)
   await enviarCorreo(env, {
-    asunto: `Operación del ${fechaLegible(fecha)}: ${filas.length} salidas${sinGuia.length ? `, ${sinGuia.length} sin guía` : ""}`,
+    asunto: `${completa || !filas.length ? "Operación" : "Por autorizar: operación"} del ${fechaLegible(fecha)}: ${filas.length} salidas${sinGuia.length ? `, ${sinGuia.length} sin guía` : ""}`,
     clave: `noche-${fecha}`,
     html: [
       `<h2>Operación del ${fechaLegible(fecha)}</h2>`,
       filas.length ? "" : "<p>No hay salidas confirmadas.</p>",
+      filas.length && !completa
+        ? `<p>Los guías no han recibido nada. <a href="${escaparHtml(env.PANEL)}?operacion=${fecha}"><b>Revisarla y autorizar el envío</b></a></p>`
+        : "",
       sinGuia.length ? `<h3>Sin guía asignado</h3>${lista(sinGuia)}` : "",
-      ...[...porGuia(filas)].map(([guia, suyas]) => bloqueGuia(suyas, envios.filter(({ guia_id }) => guia_id === guia))),
+      ...[...porGuia(filas)].map(([id, suyas]) => {
+        const { telefono } = envios.find((envio) => envio.id === id)
+        return `<h3>${escaparHtml(suyas[0].guia)}</h3>${telefono ? "" : "<p>Sin número en Epic, no se le envía.</p>"}${lista(suyas)}`
+      }),
       `<p>Correos de reserva en las últimas 24 horas: ${total("reservado")} registrados, ${total("revisar")} por revisar, ${total("descartado")} descartados.</p>`,
       fallas.includes("importarCorreos")
         ? "<p><b>No pude leer Gmail.</b> Revisa los correos de reserva a mano hasta reconectarlo.</p>"

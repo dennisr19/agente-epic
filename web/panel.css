@@ -104,7 +104,14 @@ main section:has(#epic-message) { display: none; }
 .ea select { height: 40px; width: 100%; padding: 0 10px; border: 1px solid var(--input); border-radius: 10px; background: var(--card); color: var(--foreground); font-size: 14px; }
 .ea-reserva select { width: 200px; height: 36px; }
 .ea-propuesto select { border-color: var(--primary); background: var(--accent); color: var(--accent-foreground); }
-.ea-guia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--border); }
+.ea-envio { border-top: 1px solid var(--border); }
+.ea-envio summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; cursor: pointer; }
+.ea-envio .ea-opciones { align-items: center; font-size: 14px; }
+.ea-envio > p { padding: 0 16px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.ea-envio > button { margin: 0 16px 16px; }
+.ea-acciones { flex-wrap: wrap; }
+.ea [hidden] { display: none; }
+.ea-pestanas b { margin-left: 8px; padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--accent); color: var(--accent-foreground); }
 .ea-vacio { padding: 48px 16px; text-align: center; color: var(--muted-foreground); }
 .ea-historia summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 14px 16px; cursor: pointer; list-style: none; }
 .ea-historia > div + div { border-top: 1px solid var(--border); }

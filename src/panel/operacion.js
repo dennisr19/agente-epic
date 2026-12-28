@@ -1,4 +1,4 @@
-import { numeroWhatsApp } from "../texto.js"
+import { autorizarEnvios, verEnvios } from "../operacion.js"
 import { enCostaRica, fechaLegible, momentoSalida, sumarDias } from "../tiempo.js"
 import { Aviso } from "./catalogo.js"
 import { chocaCon, guardarPropuesta, aprobar } from "./cambios.js"
@@ -51,23 +51,6 @@ function sugerirGuia(catalogos, historia, delDia, grupo) {
   return { id: mejor.id, motivo: `Ha llevado este tour ${veces.get(mejor.id)} ${veces.get(mejor.id) === 1 ? "vez" : "veces"} en los últimos seis meses.` }
 }
 
-const mensajeGuia = (catalogos, fecha, guia, filas) =>
-  [
-    `Hola ${guia}. Esta es tu operación de Epic Adventures para el ${fechaLegible(fecha)}:`,
-    ...filas.map((fila) =>
-      [
-        `${fila.time ?? "Hora por confirmar"}, ${nombreDe(catalogos, "tour", fila.tour_id) ?? "tour por confirmar"}`,
-        `${fila.customer_name}, ${fila.people} pax`,
-        fila.hotel_id && `hotel ${nombreDe(catalogos, "hotel", fila.hotel_id)}`,
-        fila.pickup_point && `recogida ${fila.pickup_point}`,
-        !sinAsignar(catalogos, "chofer", fila.driver_id) && `chofer ${nombreDe(catalogos, "chofer", fila.driver_id)}`,
-      ]
-        .filter(Boolean)
-        .join(", "),
-    ),
-    "Por favor, confirma que la recibiste.",
-  ].join("\n")
-
 export async function verOperacion(env, catalogos, fechaPedida, ahora) {
   const { fecha: hoy } = enCostaRica(ahora)
   const fecha = fechaPedida && momentoSalida(fechaPedida, "12:00") ? fechaPedida : sumarDias(hoy, 1)
@@ -98,18 +81,6 @@ export async function verOperacion(env, catalogos, fechaPedida, ahora) {
   const opciones = (tipo) =>
     catalogos[tipo].filter(({ id, active }) => active && !sinAsignar(catalogos, tipo, id)).map(({ id, name }) => ({ id, nombre: name }))
   return { fecha, salidas, guias: opciones("guia"), choferes: opciones("chofer") }
-}
-
-export async function mensajes(env, catalogos, fecha) {
-  const porGuia = new Map()
-  for (const fila of await leerReservas(env, fecha, fecha)) {
-    if (fila.status !== "confirmed" || sinAsignar(catalogos, "guia", fila.guide_id)) continue
-    porGuia.set(fila.guide_id, [...(porGuia.get(fila.guide_id) ?? []), fila])
-  }
-  return [...porGuia].map(([id, filas]) => {
-    const guia = catalogos.guia.find((fila) => fila.id === id)
-    return { guia: guia.name, telefono: numeroWhatsApp(guia.phone), texto: mensajeGuia(catalogos, fecha, guia.name, filas) }
-  })
 }
 
 /** Guarda guías y choferes de las reservas de un día. El botón es la aprobación. */
@@ -153,9 +124,21 @@ export async function guardarOperacion(env, catalogos, { fecha, asignaciones }, 
       .bind(`Operación del ${fechaLegible(fecha)}: ${operaciones.length} ${operaciones.length === 1 ? "reserva" : "reservas"}`, id)
       .run()
   }
-  return {
-    texto: operaciones.length ? `Operación del ${fechaLegible(fecha)} guardada en Epic.` : "No había cambios que guardar.",
-    mensajes: await mensajes(env, catalogos, fecha),
-  }
+  return { texto: operaciones.length ? `Operación del ${fechaLegible(fecha)} guardada en Epic.` : "No había cambios que guardar." }
+}
+
+export const esDueno = (env, usuario) => usuario?.trim().toLowerCase() === env.CORREO_DUENO?.trim().toLowerCase()
+
+/** Guarda lo que el dueño tiene en pantalla y lo manda a los guías. */
+export async function autorizarOperacion(env, catalogos, cuerpo, usuario, ahora) {
+  if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño puede autorizar el envío a los guías.")
+  const { fecha, asignaciones } = cuerpo
+  if (String(fecha) < enCostaRica(ahora).fecha) throw new Aviso("Esa operación ya pasó.")
+  const vistas = new Set((Array.isArray(asignaciones) ? asignaciones : []).map(({ id }) => id))
+  const delDia = (await leerReservas(env, fecha, fecha)).filter(({ status }) => status !== "cancelled")
+  if (delDia.some(({ id }) => !vistas.has(id))) throw new Aviso("Entró otra reserva mientras tanto. Vuelve a abrir la operación para verla.")
+  await guardarOperacion(env, catalogos, cuerpo, usuario, ahora)
+  await autorizarEnvios(env, fecha, usuario, ahora)
+  return verEnvios(env, fecha)
 }
 

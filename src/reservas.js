@@ -32,7 +32,7 @@ const GRUPO_GRANDE = 15
 const ANTICIPACION = 12 * 60 * 60 * 1000
 
 const nocheEnviada = async (env, fecha) =>
-  Boolean(await env.DB.prepare("SELECT fecha FROM agente_noches WHERE fecha = ?").bind(fecha).first())
+  Boolean(await env.DB.prepare("SELECT fecha FROM agente_noches WHERE fecha = ?1 UNION SELECT fecha FROM agente_autorizaciones WHERE fecha = ?1").bind(fecha).first())
 
 function buscar(catalogo, nombre) {
   if (!nombre) return undefined

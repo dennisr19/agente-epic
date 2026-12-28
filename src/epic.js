@@ -1,6 +1,17 @@
 import { trabajar } from "./index.js"
 import { atender } from "./panel/api.js"
 
+/** WhatsApp se usa solo con la línea oficial conectada: ni en modo de prueba ni con el número de prueba de Meta. */
+const whatsapp = (env) =>
+  env.RECEPTION_WHATSAPP_MODE === "live" && env.RECEPTION_WHATSAPP_PHONE_ID !== "1414005261806198"
+    ? {
+        WHATSAPP_TOKEN: env.RECEPTION_WHATSAPP_TOKEN,
+        WHATSAPP_NUMERO_ID: env.RECEPTION_WHATSAPP_PHONE_ID,
+        WHATSAPP_VERSION: env.RECEPTION_META_GRAPH_VERSION,
+        WHATSAPP_PLANTILLA: "operacion_guia",
+      }
+    : {}
+
 /** Los ajustes del agente, tomados de los que el sistema de Epic ya tiene guardados. */
 export const ajustes = (env) => ({
   DB: env.DB,
@@ -18,7 +29,8 @@ export const ajustes = (env) => ({
   GMAIL_CLIENT_ID: env.RECEPTION_GMAIL_CLIENT_ID,
   GMAIL_CLIENT_SECRET: env.RECEPTION_GMAIL_CLIENT_SECRET,
   GMAIL_REFRESH_TOKEN: env.RECEPTION_GMAIL_REFRESH_TOKEN,
-  // WhatsApp queda fuera: en Epic está en modo de prueba y falta la plantilla aprobada.
+  PANEL: "https://sistemaepiccr.com/asistente",
+  ...whatsapp(env),
 })
 
 /** Pone el panel en las páginas de Epic. Si no carga, la sección de siempre vuelve a verse. */

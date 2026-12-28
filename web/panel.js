@@ -45,6 +45,7 @@
   const momento = (ms) =>
     new Date(ms).toLocaleString("es-CR", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })
   const mover = (fecha, dias) => new Date(Date.parse(`${fecha}T12:00:00Z`) + dias * 86400000).toISOString().slice(0, 10)
+  const hoyEnCostaRica = () => new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10)
   const cuenta = (cantidad, uno, varios) => `${cantidad} ${cantidad === 1 ? uno : varios}`
 
   // ---------------------------------------------------------------- Chat
@@ -226,7 +227,8 @@
 
   async function cargarHoy() {
     try {
-      const { datos } = await pedir("hoy")
+      const { datos, porAutorizar } = await pedir("hoy")
+      pestanas.operacion.replaceChildren(vistas.operacion[0], ...(porAutorizar ? [h("b", {}, "Por autorizar")] : []))
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("dl", { className: "ea-lista" }, datos.map(([nombre, valor]) => h("div", {}, h("dt", {}, nombre), h("dd", {}, valor)))))
     } catch (error) {
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("p", { className: "ea-tenue" }, error.message))
@@ -289,31 +291,73 @@
       const sinGuia = datos.salidas.filter(({ guia }) => !guia).length
       faltan.textContent = `${cuenta(datos.salidas.length, "salida", "salidas")}, ${cuenta(personas, "pasajero", "pasajeros")}, ${sinGuia ? `${sinGuia} sin guía` : "todas con guía"}`
     }
-    const guardar = boton("Guardar operación en Epic", async () => {
-      guardar.disabled = true
+    const mandar = async (ruta, espera) => {
+      botones(true)
       estado.className = "ea-tenue"
-      estado.textContent = "Guardando…"
+      estado.textContent = espera
       try {
-        const respuesta = await pedir("operacion", {
+        const respuesta = await pedir(ruta, {
           fecha,
           asignaciones: datos.salidas.flatMap(({ guia, reservas: lista }) =>
-            lista.map((reserva) => ({ id: reserva.id, guia: guia || null, chofer: reserva.nuevoChofer ?? reserva.chofer, antes: { guia: reserva.guia, chofer: reserva.chofer } }))
-              .map((una) => ({ ...una, chofer: una.chofer || null }))),
+            lista.map((reserva) => ({
+              id: reserva.id,
+              guia: guia || null,
+              chofer: (reserva.nuevoChofer ?? reserva.chofer) || null,
+              antes: { guia: reserva.guia, chofer: reserva.chofer },
+            }))),
         })
         if (respuesta.aviso) throw new Error(respuesta.aviso)
-        estado.textContent = respuesta.texto
         for (const { guia, reservas: lista } of datos.salidas)
           for (const reserva of lista) Object.assign(reserva, { guia: guia || null, chofer: (reserva.nuevoChofer ?? reserva.chofer) || null })
         for (const marca of hoja.querySelectorAll(".ea-propuesto")) marca.classList.remove("ea-propuesto")
         for (const salida of datos.salidas) salida.alGuardar()
-        pintarMensajes(mensajesGuias, respuesta.mensajes)
+        estado.textContent = respuesta.texto ?? ""
         cargarHoy()
+        return respuesta
       } catch (error) {
         estado.className = "ea-falla"
         estado.textContent = error.message
+      } finally {
+        botones(false)
       }
-      guardar.disabled = false
+    }
+    const guardar = boton("Guardar", async () => {
+      if (await mandar("operacion", "Guardando…")) cargarEnvios()
+    })
+    const autorizar = boton("Autorizar y enviar a los guías", async () => {
+      const respuesta = await mandar("autorizar", "Enviando…")
+      if (respuesta) pintarEnvios({ ...respuesta, dueno: true })
     }, "ea-fuerte")
+    const botones = (quietos) => { guardar.disabled = autorizar.disabled = quietos }
+    const cambio = () => {
+      autorizar.disabled = false
+      autorizar.textContent = "Autorizar y enviar a los guías"
+      if (autorizacion.dataset.lista) autorizacion.textContent = "Cambiaste algo. Autoriza otra vez para avisar a los guías que cambian."
+    }
+    const autorizacion = h("p", { className: "ea-tenue" })
+    autorizar.hidden = true
+
+    /** Quién la autorizó y cómo va el mensaje de cada guía. */
+    function pintarEnvios({ autorizada, automatico, envios, dueno }) {
+      const faltanEnvios = envios.filter(({ estado: uno }) => uno === "por_autorizar").length
+      const pendiente = !autorizada || faltanEnvios > 0 || datos.salidas.some(({ asignado, guia, guardada }) => guia && !asignado && !guardada)
+      autorizar.hidden = !dueno || fecha < hoyEnCostaRica()
+      autorizar.disabled = !pendiente
+      autorizar.textContent = !pendiente ? "Autorizada" : autorizada ? "Autorizar cambios y avisar" : "Autorizar y enviar a los guías"
+      autorizacion.dataset.lista = pendiente ? "" : "si"
+      autorizacion.textContent = !autorizada
+        ? `Por autorizar. Los guías todavía no reciben nada${dueno ? "." : "; la autoriza el dueño."}`
+        : pendiente
+          ? "Hay cambios después de la autorización. Los guías que cambian todavía no lo saben."
+          : `Autorizada el ${momento(autorizada.autorizado_en)}`
+      mensajesGuias.replaceChildren(...(envios.length ? [h("section", { className: "ea-tarjeta" },
+        h("div", { style: "padding:14px 16px" }, h("h2", { style: "font-weight:700" }, "Mensaje para cada guía"),
+          h("p", { className: "ea-tenue" }, automatico
+            ? "Al autorizar, salen solos por WhatsApp."
+            : "El envío solo por WhatsApp aún no está conectado. Al autorizar, toca cada botón y el mensaje se abre listo para enviar.")),
+        envios.map((envio) => filaEnvio(envio, fecha, dueno)))] : []))
+    }
+    const cargarEnvios = () => pedir(`envios?fecha=${fecha}`).then((respuesta) => turno === pedido && pintarEnvios(respuesta)).catch((error) => { autorizacion.textContent = error.message })
 
     const salidas = datos.salidas.map((salida) => {
       const motivo = h("span", { "data-motivo": "" }, salida.asignado ? "Ya estaba asignado." : (salida.motivo ?? "Nadie libre ha llevado este tour en seis meses. Elige uno."))
@@ -321,39 +365,52 @@
       salida.alGuardar = () => {
         nombre.textContent = "Guía"
         motivo.textContent = salida.guia ? "Guardado en Epic." : "Falta elegirlo."
+        salida.guardada = true
       }
       const campo = h("label", { className: `ea-campo ${salida.asignado || !salida.guia ? "" : "ea-propuesto"}` }, nombre,
         elegir(`Guía para ${salida.tour} de las ${salida.hora}`, datos.guias, salida.guia, (evento) => {
           salida.guia = evento.target.value
           motivo.textContent = "Cambiado por ti."
           contar()
+          cambio()
         }, "Sin guía"), motivo)
       return h("article", { className: "ea-salida" },
         h("div", { className: "ea-hora" }, salida.hora ?? "Sin hora"),
         h("div", {}, h("h3", {}, salida.tour), h("p", { className: "ea-tenue" }, cuenta(salida.personas, "pasajero", "pasajeros")),
           salida.reservas.map((reserva) => h("div", { className: "ea-reserva" },
             h("span", {}, h("strong", {}, reserva.cliente), ` ${reserva.codigo}, ${reserva.personas} pax${reserva.hotel ? `, ${reserva.hotel}` : ""}`),
-            h("label", {}, elegir(`Chofer de ${reserva.cliente}`, datos.choferes, reserva.chofer, (evento) => { reserva.nuevoChofer = evento.target.value }, "Sin chofer"))))),
+            h("label", {}, elegir(`Chofer de ${reserva.cliente}`, datos.choferes, reserva.chofer, (evento) => { reserva.nuevoChofer = evento.target.value; cambio() }, "Sin chofer"))))),
         campo)
     })
     contar()
     hoja.replaceChildren(
-      encabezado(reservas.length > 0 && h("div", { className: "ea-fecha" }, estado, guardar)),
+      encabezado(reservas.length > 0 && h("div", { className: "ea-fecha ea-acciones" }, estado, guardar, autorizar)),
       h("div", { className: "ea-barra" }, h("h2", { style: "font-size:18px;font-weight:700" }, `Operación del ${fechaLarga(fecha)}`), faltan),
+      ...(reservas.length ? [autorizacion] : []),
       reservas.length ? h("div", { className: "ea-tarjeta" }, salidas) : h("p", { className: "ea-tarjeta ea-vacio" }, "No hay salidas ese día."),
       mensajesGuias,
     )
-    if (reservas.length) pedir(`mensajes?fecha=${fecha}`).then((respuesta) => pintarMensajes(mensajesGuias, respuesta.mensajes)).catch(() => {})
+    if (reservas.length) cargarEnvios()
   }
 
-  function pintarMensajes(lugar, lista = []) {
-    lugar.replaceChildren(...(lista.length ? [h("section", { className: "ea-tarjeta" },
-      h("div", { style: "padding:14px 16px" }, h("h2", { style: "font-weight:700" }, "Mensaje para cada guía"), h("p", { className: "ea-tenue" }, "Con lo que ya está guardado en Epic.")),
-      lista.map(({ guia, telefono, texto }) => h("div", { className: "ea-guia" }, h("strong", {}, guia),
-        h("div", { className: "ea-opciones" },
-          boton("Copiar mensaje", (evento) => copiar(texto, evento.currentTarget), "ea-chico"),
-          telefono ? h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: `https://wa.me/${telefono}?text=${encodeURIComponent(texto)}` }, "Abrir en WhatsApp")
-            : h("span", { className: "ea-tenue" }, "Sin teléfono en Epic")))))] : []))
+  const SITUACION = {
+    por_autorizar: "Espera autorización",
+    enviando: "Enviando…",
+    enviado: "Enviado por WhatsApp",
+    abierto: "Lo abriste en WhatsApp",
+    manual: "Falta enviarlo",
+    sin_telefono: "Sin número en Epic, no se le envía",
+  }
+  const filaEnvio = ({ id, guia, telefono, texto, estado }, fecha, dueno) => {
+    const situacion = h("span", { className: "ea-tenue" }, SITUACION[estado])
+    return h("details", { className: "ea-envio" },
+      h("summary", {}, h("strong", {}, guia),
+        h("span", { className: "ea-opciones" }, situacion,
+          dueno && ["manual", "abierto"].includes(estado) && h("a", {
+            className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: `https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`,
+            onclick: () => { situacion.textContent = SITUACION.abierto; pedir("abierto", { fecha, guia: id }).catch(() => {}) },
+          }, "Enviar por WhatsApp"))),
+      h("p", {}, texto), boton("Copiar mensaje", (evento) => copiar(texto, evento.currentTarget), "ea-chico"))
   }
 
   // ------------------------------------------------------------- Cambios
@@ -415,6 +472,9 @@
     seccion.parentElement.append(raiz)
     cargarHoy()
     cargarCorreos()
+    // El correo de la noche trae aquí directo.
+    const dia = new URLSearchParams(location.search).get("operacion")
+    if (dia) abrirOperacion(dia)
   }
   new MutationObserver(montar).observe(document.body, { childList: true, subtree: true })
   const intento = setInterval(() => (montar(), raiz.isConnected && clearInterval(intento)), 150)
