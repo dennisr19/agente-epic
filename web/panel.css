@@ -150,6 +150,7 @@ main section:has(#epic-message) { display: none; }
 .ea-ingreso div { min-width: 0; overflow-wrap: anywhere; }
 .ea-ingreso > div > strong { font-size: 15px; }
 .ea-ingreso > :last-child { text-align: right; }
+@media (min-width: 761px) { .ea-ingreso > p span { display: block; } }
 .ea-quien { display: flex; align-items: center; gap: 10px; }
 .ea-cara { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); font-size: 13px; font-weight: 700; }
 @media (max-width: 760px) { .ea-ingreso { grid-template-columns: minmax(0, 1fr) auto; } .ea-ingreso > div { grid-column: 1 / -1; } .ea-ingreso > :last-child { grid-area: 1 / 2; } }
