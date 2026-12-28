@@ -1,0 +1,32 @@
+import { trabajar } from "./index.js"
+
+/** Los ajustes del agente, tomados de los que el sistema de Epic ya tiene guardados. */
+export const ajustes = (env) => ({
+  DB: env.DB,
+  ORGANIZACION_ID: "org_epic_ops",
+  MODELO_IA: "anthropic/claude-haiku-5.5",
+  REMITENTES: "epicadventurescr.com",
+  HORA_GUIAS: "19:00",
+  CORREO_DESDE: env.RESEND_FROM,
+  CORREO_DUENO: env.EPIC_BOOKING_APPROVER,
+  RESEND_API_KEY: env.RESEND_API_KEY,
+  OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
+  GMAIL_CLIENT_ID: env.RECEPTION_GMAIL_CLIENT_ID,
+  GMAIL_CLIENT_SECRET: env.RECEPTION_GMAIL_CLIENT_SECRET,
+  GMAIL_REFRESH_TOKEN: env.RECEPTION_GMAIL_REFRESH_TOKEN,
+  // WhatsApp queda fuera: en Epic está en modo de prueba y falta la plantilla aprobada.
+})
+
+/** Añade el agente al Worker de Epic: cada 5 minutos, sin tocar sus páginas ni su propia tarea. */
+export const conAgente = (epic) => ({
+  ...epic,
+  async scheduled(evento, env, ctx) {
+    const turno = new Date(evento.scheduledTime).getUTCMinutes() % 5 === 0
+    const resultados = await Promise.allSettled([
+      epic.scheduled(evento, env, ctx),
+      turno ? trabajar(ajustes(env)) : null,
+    ])
+    const falla = resultados.find(({ status }) => status === "rejected")
+    if (falla) throw falla.reason
+  },
+})
