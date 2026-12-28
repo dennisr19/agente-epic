@@ -5,10 +5,10 @@ Programa que corre solo en Cloudflare cada 5 minutos y trabaja sobre la misma ba
 ## Qué hace
 
 - **Correos.** Lee en Gmail los avisos "New reservation" de la página web y saca los datos con OpenRouter. Si están completos, crea la reserva con pago pendiente. Si falta algo, pide varios tours o parece repetida, le escribe al dueño con el motivo. La publicidad se descarta.
-- **Guías.** A la hora de `HORA_GUIAS` (Costa Rica) envía a cada guía su operación de mañana por WhatsApp, una vez por noche.
-- **Dueño.** Cada noche recibe un correo con quién lleva qué, las salidas sin guía y lo que no se pudo enviar. Mientras WhatsApp no esté conectado, ese correo trae un enlace por guía con el mensaje listo.
+- **Guías.** El dueño autoriza en Epic la operación de un día y solo entonces sale a cada guía que tiene número. Si cambia algo, se autoriza otra vez y se avisa solo a quien le cambió.
+- **Dueño.** A la hora de `HORA_GUIAS` (Costa Rica) recibe un correo con quién lleva qué, las salidas sin guía y el enlace para autorizar. Mientras WhatsApp no esté conectado, el panel le abre cada mensaje listo para enviar.
 
-No comprueba cupos ni asigna guías, y no envía lo que se agregue después de la hora de la noche.
+No comprueba cupos.
 
 ## Claves
 
