@@ -50,6 +50,9 @@ function telefonoDueno(env, catalogos, usuario, nombre) {
 /** "Mándame la operación al WhatsApp" es un mensaje para quien escribe, aunque el modelo solo oiga "operación". */
 const esParaMi = (texto) => /wh?at?s+\s?a+p+|[wg]u?asap/i.test(texto) && /operaci|salidas/i.test(texto) && /me\b|\bmi\b/i.test(texto) && !/gu[ií]a/i.test(texto)
 
+/** A los guías les llega desde la operación, con la autorización del dueño. */
+const esParaGuias = (texto) => /gu[ií]as\b/i.test(texto) && !/me\b|\bmi\b/i.test(texto)
+
 export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre) {
   const utiles = (Array.isArray(plan.cambios) ? plan.cambios : []).filter(
     (cambio) => cambio?.accion && (cambio.campos?.length || cambio.accion === "marcar_pago"),
@@ -120,6 +123,7 @@ const rutas = {
       throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
     }
     if (plan.intencion !== "cambiar" && esParaMi(conversacion.at(-1).content)) plan.intencion = "whatsapp"
+    else if (plan.intencion === "whatsapp" && esParaGuias(conversacion.at(-1).content)) plan.intencion = "operacion"
     try {
       return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora, nombre)
     } catch (error) {
