@@ -115,7 +115,7 @@ test("rechaza valores dudosos en vez de adivinarlos", async () => {
   await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ nota: "Visa 4111 1111 1111 1111" }) }), /tarjeta/)
   await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ organization_id: "x" }) }), /No puedo cambiar/)
   await assert.rejects(cambiar("cambiar_reservas", { filtro: { cliente: "" }, campos: campos({ estado: "cancelled" }) }), /Qué reserva/)
-  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ guia: "ces" }) }), (error) => error.opciones.length === 2)
+  await assert.rejects(cambiar("cambiar_reservas", { ...f9, campos: campos({ tour: "manuel" }) }), (error) => error.opciones.length === 2)
   assert.deepEqual(["7:30", "2pm", "12 am", "19:05", "7", "25:00"].map(normalizarHora), ["07:30", "14:00", "00:00", "19:05", null, null])
 })
 
