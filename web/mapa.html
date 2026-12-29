@@ -92,7 +92,7 @@ const pideBase = traer("base.json", "sha384-GknHmhSB0sK+vDBvARjVNjA2oFM7Du18C987
 pideBase.catch(() => {})
 
 /** Los canales del manglar, de OpenStreetMap (licencia ODbL): pasos en cienmilésimas de grado desde 9,37 y -84,16. */
-const TRONCO = "6480,-765 80,-30 80,-10 100,3 99,0 76,-50 113,-23 43,-12 34,-23 51,-24 52,-11 29,26 30,7 31,-20 7,-45 -21,-44 -34,-35 -42,-22 -16,-15 -5,-24 12,-20 20,-23 38,-13 23,-15 16,-28 21,-13 19,4 29,0 16,-13 33,-28 34,-9 39,-12 29,-10 23,-20 32,-22 27,-34"
+const TRONCO = "6370,-685 50,-15 40,-20 40,-25 60,-50 80,-10 100,3 99,0 76,-50 113,-23 43,-12 34,-23 51,-24 52,-11 29,26 30,7 31,-20 7,-45 -21,-44 -34,-35 -42,-22 -16,-15 -5,-24 12,-20 20,-23 38,-13 23,-15 16,-28 21,-13 19,4 29,0 16,-13 33,-28 34,-9 39,-12 29,-10 23,-20 32,-22 27,-34"
 const OESTE = "7598,-1373 27,-37 13,-51 0,-37 -17,-56 -11,-49 26,-30 14,-45 32,-52 44,-7 53,-54"
 const ESTE = "7280,-1188 50,42 44,41 25,31 23,32 22,11 22,-2 27,-8 19,4 9,15 -2,24 6,22 17,9 14,-6 24,-15 14,-2 23,8 54,28 28,8 30,0 19,15 5,12 -5,16 -14,2 -18,-6 -17,-2 -19,7 -47,17 -32,17 -6,10 1,11 14,8 11,0 11,-5 18,-7 18,5 9,23 15,18 15,4 13,-4 10,-14 4,-28 16,-20 14,2 13,19 15,34 17,66 -1,20"
 const trazar = (tramo) => {
@@ -120,7 +120,7 @@ function acercar(punto, linea) {
 }
 const tronco = trazar(TRONCO), oeste = trazar(OESTE), este = trazar(ESTE)
 const union = tronco.findIndex(([x, y]) => metros([x, y], este[0]) < 1)
-let salida = [-84.1685, 9.4373], recorridos = []
+let salida = [-84.166597, 9.433183], recorridos = []
 function armarRecorridos() {
   // Entra al canal un poco más arriba del punto más cercano, como lo haría un kayak.
   const { sitio, i } = acercar(salida, tronco.slice(0, union))
@@ -136,7 +136,7 @@ function lugarDe({ lat, lng }) {
   return cerca.lejos < 60 ? `En el agua, a ${km(cerca.recorrido)} de la salida` : `Fuera del recorrido, a ${km(directo)} de la salida`
 }
 
-const CAJA = [[-84.1792, 9.4350], [-84.1648, 9.4494]]
+const CAJA = [[-84.1792, 9.4325], [-84.1648, 9.4494]]
 const FONDO = [[-84.20, 9.37], [-84.12, 9.475]]
 let mapa = null, datos = null, siguiendo = null, editando = false, cargada = Date.now(), tresD = false
 const alfileres = new Map()
