@@ -73,6 +73,29 @@ test("la ubicación se guarda solo en horas de tour, se ve en el grupo y se borr
   assert.ok((await guia("César Solano", "07:21", { lugar: { lat: "9", lng: 1 } })).aviso)
 })
 
+test("con el permiso único la app manda la ubicación sola, y fuera de los tours se descarta", async () => {
+  const { base, env, codigo, guia, mapa } = await calle()
+  const app = async (hora, datos, dada = hora) => {
+    const cuerpo = new URLSearchParams({ id: codigo("César Solano"), lat: "9.41", lon: "-84.15", timestamp: String(A_LAS(dada) / 1000), accuracy: "8.2", ...datos })
+    return (await atenderGuia(env, new Request(`${ORIGEN}/api/guia/ubicacion`, { method: "POST", body: cuerpo }), A_LAS(hora))).status
+  }
+  const guardada = () => ({ ...base.prepare("SELECT lat, en, auto FROM agente_posiciones").get() })
+  // De madrugada queda la hora de la señal, pero no el lugar.
+  assert.equal(await app("03:00"), 200)
+  assert.deepEqual([guardada(), (await guia("César Solano", "03:01")).auto], [{}, A_LAS("03:00")])
+  await app("07:10")
+  assert.deepEqual(guardada(), { lat: 9.41, en: A_LAS("07:10"), auto: 1 })
+  // Quieto en un hotel sigue vigente 20 minutos. Lo que llega atrasado no pisa lo nuevo.
+  await app("07:15", { lat: "9.99" }, "07:05")
+  const { grupos, equipo } = await mapa("07:28")
+  assert.deepEqual([grupos[0].personas[0].lugar.lat, grupos[0].personas[0].lugar.fresca], [9.41, true])
+  assert.equal(equipo.find(({ nombre }) => nombre === "César Solano").auto, A_LAS("07:10"))
+  // Un código viejo o datos malos reciben un sí, para que el teléfono no reintente sin parar.
+  assert.deepEqual([await app("07:20", { id: "nada" }), await app("07:20", { lat: "x" }), await app("07:20", { lat: "", lon: "" })], [200, 200, 200])
+  assert.equal(guardada().lat, 9.41)
+  assert.equal((await atenderGuia(env, new Request(`${ORIGEN}/api/guia/ubicacion`), 1)).status, 404)
+})
+
 test("marca quién subió, avisa si no llegaron y se puede corregir", async () => {
   const { guia, mapa } = await calle()
   await guia("Ana Mora", "07:31", { reserva: "r1", estado: "subio" })
@@ -90,7 +113,12 @@ test("avisa una sola vez de una recogida tarde, y solo si el guía usa su enlace
   const avisadas = () => base.prepare("SELECT clave FROM agente_tareas WHERE clave LIKE 'tarde:%'").all().map(({ clave }) => clave)
   await vigilarMapa(env, A_LAS("07:50"))
   assert.deepEqual([avisadas(), (await mapa("07:50")).grupos[0].estado], [[], "sin_noticias"])
-  await guia("César Solano", "07:50", AQUI)
+  // Con la ubicación sola no se sabe si ya subieron: no se avisa de un atraso que tal vez no existe.
+  await guia("César Solano", "07:40", AQUI)
+  await vigilarMapa(env, A_LAS("07:41"))
+  assert.deepEqual([avisadas(), (await mapa("07:41")).grupos[0].estado], [[], "en_camino"])
+  await guia("Ana Mora", "07:45", { reserva: "r2", estado: "subio" })
+  await guia("Ana Mora", "07:46", { reserva: "r2", estado: null })
   await vigilarMapa(env, A_LAS("07:50"))
   assert.deepEqual([avisadas(), (await mapa("07:50")).grupos[0].estado], [["tarde:r1"], "tarde"])
   await vigilarMapa(env, A_LAS("08:00"))

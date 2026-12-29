@@ -4,7 +4,7 @@ CREATE TABLE agente_equipo (
   tipo TEXT NOT NULL CHECK (tipo IN ('guia', 'chofer')),
   persona_id TEXT NOT NULL,
   creado_en INTEGER NOT NULL,
-  -- La última vez que lo usó para compartir o marcar. Abrirlo no cuenta.
+  -- La última vez que marcó una recogida. Abrirlo o compartir no cuenta.
   usado_en INTEGER,
   UNIQUE (tipo, persona_id)
 );

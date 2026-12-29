@@ -146,7 +146,7 @@ async function mensajesPorGuia(env, fecha) {
       texto: [
         `Hola ${guia}. Esta es tu operación de Epic Adventures para el ${fechaLegible(fecha)}:`,
         ...parte.split(" | "),
-        ...(suyo ? [`Abre tu enlace ese día para marcar a quién recogiste y compartir por dónde vas: ${new URL(env.PANEL).origin}/guia/${suyo.codigo}`] : []),
+        ...(suyo ? [`Tu enlace para ver tus tours y marcar a quién recogiste: ${new URL(env.PANEL).origin}/guia/${suyo.codigo}`] : []),
         "Por favor, confirma que la recibiste.",
       ].join("\n"),
     }))

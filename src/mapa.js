@@ -13,6 +13,8 @@ const DESPUES = 6 * HORA
 const TARDE = 10 * MINUTO
 /** Pasado este rato sin noticias, la posición se muestra como vieja. */
 const FRESCA = 5 * MINUTO
+/** La app no repite la ubicación mientras el teléfono está quieto: da señal cada 15 minutos. */
+const FRESCA_AUTO = 20 * MINUTO
 /** Las recogidas de un mismo tour y guía con poca diferencia son un solo grupo. */
 const MISMO_GRUPO = 45 * MINUTO
 
@@ -75,7 +77,7 @@ async function enLaCalle(env, ahora) {
       const lugar = activo && enlace ? lugares.get(enlace.codigo) : null
       return {
         ...persona, enlace: enlace?.codigo ?? null, usa: Boolean(enlace?.usado_en > ahora - 3 * 24 * HORA),
-        lugar: lugar ? { lat: lugar.lat, lng: lugar.lng, precision: lugar.precision_m, en: lugar.en, fresca: lugar.en > ahora - FRESCA } : null,
+        lugar: lugar ? { lat: lugar.lat, lng: lugar.lng, precision: lugar.precision_m, en: lugar.en, fresca: lugar.en > ahora - (lugar.auto ? FRESCA_AUTO : FRESCA) } : null,
       }
     })
     return { ...grupo, reservas, personas, estado: comoVaElGrupo(grupo, reservas, personas, ahora) }
@@ -92,8 +94,9 @@ function comoVaElGrupo(grupo, reservas, personas, ahora) {
   if (!grupo.primera) return "sin_hora"
   if (ahora > grupo.ultima + DESPUES) return "terminado"
   if (reservas.every(({ estado }) => estado)) return reservas.some(({ estado }) => estado === "subio") ? "en_tour" : "nadie"
-  if (reservas.some((una) => vaTarde(una, grupo, ahora))) return personas.some(({ usa }) => usa) ? "tarde" : "sin_noticias"
-  return personas.some(({ lugar }) => lugar?.fresca) ? "en_camino" : "por_salir"
+  const seVe = personas.some(({ lugar }) => lugar?.fresca)
+  if (reservas.some((una) => vaTarde(una, grupo, ahora))) return personas.some(({ usa }) => usa) ? "tarde" : seVe ? "en_camino" : "sin_noticias"
+  return seVe ? "en_camino" : "por_salir"
 }
 
 /** Quien todavía no tiene enlace recibe uno. Los que ya existen no cambian. */
@@ -117,7 +120,7 @@ export async function verMapa(env, ahora) {
   await asegurarEquipo(env, ahora)
   const { hoy, grupos } = await enLaCalle(env, ahora)
   const { results: equipo } = await env.DB.prepare(
-    `SELECT e.codigo, e.tipo, e.usado_en, coalesce(g.name, d.name) AS nombre, coalesce(g.phone, d.phone) AS telefono FROM agente_equipo e
+    `SELECT e.codigo, e.tipo, e.auto_en, coalesce(g.name, d.name) AS nombre, coalesce(g.phone, d.phone) AS telefono FROM agente_equipo e
      LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
      LEFT JOIN drivers d ON e.tipo = 'chofer' AND d.id = e.persona_id AND d.active = 1 AND d.organization_id = ?1
      WHERE nombre IS NOT NULL ORDER BY nombre COLLATE NOCASE`,
@@ -130,7 +133,7 @@ export async function verMapa(env, ahora) {
       tour, hora, estado, reservas,
       personas: personas.map(({ tipo, nombre, telefono, enlace, lugar }) => ({ tipo, nombre, telefono: numeroWhatsApp(telefono), enlace, lugar })),
     })),
-    equipo: equipo.map(({ codigo, tipo, nombre, telefono, usado_en }) => ({ codigo, tipo, nombre, telefono: numeroWhatsApp(telefono), usado: usado_en })),
+    equipo: equipo.map(({ codigo, tipo, nombre, telefono, auto_en }) => ({ codigo, tipo, nombre, telefono: numeroWhatsApp(telefono), auto: auto_en })),
   }
 }
 
@@ -139,7 +142,7 @@ export async function cambiarEquipo(env, { codigo }, ahora) {
   const nuevo = nuevoEnlace()
   await env.DB.batch([
     env.DB.prepare("DELETE FROM agente_posiciones WHERE codigo = ?").bind(String(codigo)),
-    env.DB.prepare("UPDATE agente_equipo SET codigo = ?, creado_en = ?, usado_en = NULL WHERE codigo = ?").bind(nuevo, ahora, String(codigo)),
+    env.DB.prepare("UPDATE agente_equipo SET codigo = ?, creado_en = ?, usado_en = NULL, auto_en = NULL WHERE codigo = ?").bind(nuevo, ahora, String(codigo)),
   ])
   return verMapa(env, ahora)
 }
@@ -154,13 +157,12 @@ async function verMisTours(env, persona, ahora) {
   const mio = ({ personas }) => personas.some((una) => clave(una) === clave(persona))
   const deHoy = grupos.filter(mio)
   const mios = deHoy.filter(({ primera }) => primera)
-  const lugar = await env.DB.prepare("SELECT en FROM agente_posiciones WHERE codigo = ?").bind(persona.codigo).first()
   const quienes = ({ personas }) => personas.filter((una) => clave(una) !== clave(persona)).map(({ tipo, nombre }) => ({ tipo, nombre }))
   return {
     nombre: primerNombre(persona.nombre), hoy,
     abre: mios.length ? Math.min(...mios.map(({ primera }) => primera)) - ANTES : null,
     cierra: mios.length ? Math.max(...mios.map(({ ultima }) => ultima)) + DESPUES : null,
-    compartida: lugar?.en ?? null,
+    auto: persona.auto_en,
     grupos: deHoy.map((grupo) => ({ tour: grupo.tour, hora: grupo.hora, con: quienes(grupo), reservas: grupo.reservas })),
     manana: autorizada
       ? agrupar(await salidas(env, manana)).filter(mio).map((grupo) => ({
@@ -171,18 +173,31 @@ async function verMisTours(env, persona, ahora) {
   }
 }
 
-const usado = (env, codigo, ahora) => env.DB.prepare("UPDATE agente_equipo SET usado_en = ? WHERE codigo = ?").bind(ahora, codigo)
-
-async function guardarLugar(env, persona, { lat, lng, precision }, ahora) {
+/** Guarda la última posición si en ese momento tenía un tour. Fuera de esas horas no queda en ningún lado. */
+async function anotarLugar(env, persona, { lat, lng, precision, en, auto }) {
   if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Aviso("El teléfono no dio una ubicación válida.")
-  const { abre, cierra } = await verMisTours(env, persona, ahora)
-  if (!abre || ahora < abre || ahora > cierra) return { fuera: true }
-  await env.DB.batch([
-    env.DB.prepare("INSERT OR REPLACE INTO agente_posiciones (codigo, lat, lng, precision_m, en) VALUES (?, ?, ?, ?, ?)")
-      .bind(persona.codigo, lat, lng, Number.isFinite(precision) ? Math.round(precision) : null, ahora),
-    usado(env, persona.codigo, ahora),
-  ])
-  return { guardada: ahora }
+  const grupos = agrupar(await salidas(env, enCostaRica(en).fecha)).filter(({ primera, personas }) => primera && personas.some((una) => clave(una) === clave(persona)))
+  if (!grupos.length || en < Math.min(...grupos.map(({ primera }) => primera)) - ANTES || en > Math.max(...grupos.map(({ ultima }) => ultima)) + DESPUES) return false
+  // La app manda en orden lo que no pudo enviar sin señal: una posición vieja no pisa a una nueva.
+  await env.DB.prepare(
+    `INSERT INTO agente_posiciones (codigo, lat, lng, precision_m, en, auto) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (codigo) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, precision_m = excluded.precision_m, en = excluded.en, auto = excluded.auto WHERE excluded.en >= en`,
+  )
+    .bind(persona.codigo, lat, lng, Number.isFinite(precision) ? Math.round(precision) : null, en, auto ? 1 : 0)
+    .run()
+  return true
+}
+
+/** Lo que manda la app del teléfono (Traccar Client) después del permiso único. Siempre se le dice que sí: si no, reintenta sin parar. */
+async function recibirDeLaApp(env, peticion, ahora) {
+  const datos = new URLSearchParams((await peticion.text()).slice(0, 2000))
+  const persona = await buscarPersona(env, datos.get("id") ?? "")
+  if (!persona?.nombre) return responder({})
+  if ((persona.auto_en ?? 0) < ahora - 5 * MINUTO) await env.DB.prepare("UPDATE agente_equipo SET auto_en = ? WHERE codigo = ?").bind(ahora, persona.codigo).run()
+  const en = Math.min(Number(datos.get("timestamp")) * 1000 || ahora, ahora)
+  if (datos.get("lat") && datos.get("lon") && en > ahora - DESPUES)
+    await anotarLugar(env, persona, { lat: Number(datos.get("lat")), lng: Number(datos.get("lon")), precision: Number(datos.get("accuracy") ?? NaN), en, auto: true })
+  return responder({})
 }
 
 async function marcar(env, persona, { reserva, estado }, ahora) {
@@ -196,7 +211,7 @@ async function marcar(env, persona, { reserva, estado }, ahora) {
       nuevo
         ? env.DB.prepare("INSERT OR REPLACE INTO agente_recogidas (reserva_id, estado, codigo, en) VALUES (?, ?, ?, ?)").bind(reserva, nuevo, persona.codigo, ahora)
         : env.DB.prepare("DELETE FROM agente_recogidas WHERE reserva_id = ?").bind(reserva),
-      usado(env, persona.codigo, ahora),
+      env.DB.prepare("UPDATE agente_equipo SET usado_en = ? WHERE codigo = ?").bind(ahora, persona.codigo),
     ])
     if (nuevo === "no_llego")
       await empujar(env, {
@@ -207,23 +222,34 @@ async function marcar(env, persona, { reserva, estado }, ahora) {
   return verMisTours(env, persona, ahora)
 }
 
-/** La puerta de los guías y choferes: el código solo da acceso a sus propias salidas. */
-export async function atenderGuia(env, peticion, ahora = Date.now()) {
-  const url = new URL(peticion.url)
-  const persona = await env.DB.prepare(
-    `SELECT e.codigo, e.tipo, e.persona_id AS id, coalesce(g.name, d.name) AS nombre FROM agente_equipo e
+const buscarPersona = (env, codigo) =>
+  env.DB.prepare(
+    `SELECT e.codigo, e.tipo, e.auto_en, e.persona_id AS id, coalesce(g.name, d.name) AS nombre FROM agente_equipo e
      LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
      LEFT JOIN drivers d ON e.tipo = 'chofer' AND d.id = e.persona_id AND d.active = 1 AND d.organization_id = ?1
      WHERE e.codigo = ?2`,
   )
-    .bind(env.ORGANIZACION_ID, url.pathname.split("/").at(-1))
+    .bind(env.ORGANIZACION_ID, codigo)
     .first()
+
+/** La puerta de los guías y choferes: el código solo da acceso a sus propias salidas. */
+export async function atenderGuia(env, peticion, ahora = Date.now()) {
+  const url = new URL(peticion.url)
+  const codigo = url.pathname.split("/").at(-1)
+  if (codigo === "ubicacion")
+    return peticion.method === "POST"
+      ? recibirDeLaApp(env, peticion, ahora).catch((error) => {
+          console.error(JSON.stringify({ evento: "ubicacion:falla", error: String(error).slice(0, 300) }))
+          return responder({}, error instanceof Aviso ? 200 : 500)
+        })
+      : responder({}, 404)
+  const persona = await buscarPersona(env, codigo)
   if (!persona?.nombre) return responder({ error: "Este enlace ya no funciona. Pídele uno nuevo a Epic." }, 404)
   try {
     if (peticion.method === "GET") return responder(await verMisTours(env, persona, ahora))
     if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
-    if (cuerpo.lugar) return responder(await guardarLugar(env, persona, cuerpo.lugar, ahora))
+    if (cuerpo.lugar) return responder((await anotarLugar(env, persona, { ...cuerpo.lugar, en: ahora })) ? { guardada: ahora } : { fuera: true })
     if (cuerpo.reserva) return responder(await marcar(env, persona, cuerpo, ahora))
     await env.DB.prepare("DELETE FROM agente_posiciones WHERE codigo = ?").bind(persona.codigo).run()
     return responder({})

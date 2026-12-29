@@ -917,7 +917,7 @@
   const vistaMapa = h("div", { className: "ea-mapa" })
   const lienzo = h("div", { className: "ea-lienzo", role: "region", "aria-label": "Mapa de los grupos de hoy" })
   const listaGrupos = h("div", { className: "ea-grupos" })
-  const MARCHA = { por_salir: "Por salir", en_camino: "Recogiendo", tarde: "Va tarde", sin_noticias: "Sin noticias", en_tour: "En el tour", nadie: "No llegó nadie", terminado: "Terminado", sin_hora: "Sin hora" }
+  const MARCHA = { por_salir: "Por salir", en_camino: "En camino", tarde: "Va tarde", sin_noticias: "Sin noticias", en_tour: "En el tour", nadie: "No llegó nadie", terminado: "Terminado", sin_hora: "Sin hora" }
   const LEAFLET = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet"
   const alfileres = new Map()
   const abiertosMapa = new Set()
@@ -947,7 +947,7 @@
   const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
   const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
-  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo cada día que tengas tour, toca Compartir mi ubicación y marca a quién recogiste: ${urlGuia(codigo)}`
+  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo una sola vez y sigue los 3 pasos para activar tu ubicación. Después llega sola cuando tengas tour: ${urlGuia(codigo)}`
 
   function ponerAlfileres(grupos, ahora) {
     if (!mapa) return
@@ -992,7 +992,7 @@
   const filasEquipo = h("div", {})
   const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
   const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
-    h("p", { className: "ea-tenue" }, "Cada uno tiene el suyo y siempre es el mismo. Ahí ve solo sus tours, marca quién subió y comparte por dónde va. El mapa lo ven solo quienes entran a Epic con su usuario. También sale en el mensaje de la operación."),
+    h("p", { className: "ea-tenue" }, "Envíaselo una vez. El guía da el permiso en su teléfono y desde ese día su ubicación llega sola en las horas de sus tours. El mapa lo ven solo quienes entran a Epic con su usuario."),
     h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
 
   function pintarMapa({ grupos, equipo, ahora, dueno }) {
@@ -1001,7 +1001,7 @@
       ? [...grupos].sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado)).map((grupo) => filaGrupo(grupo, ahora))
       : [h("p", { className: "ea-vacio" }, "Hoy no hay salidas confirmadas.")]))
     filasEquipo.replaceChildren(...equipo.map((uno) => h("div", { className: "ea-linea", "data-nombre": uno.nombre },
-      h("div", {}, h("strong", {}, uno.nombre), h("p", { className: "ea-tenue" }, `${uno.tipo === "guia" ? "Guía" : "Chofer"}. ${uno.usado ? `Lo usó el ${momento(uno.usado)}` : "Todavía no lo ha usado"}`)),
+      h("div", {}, h("strong", {}, uno.nombre), h("p", { className: "ea-tenue" }, `${uno.tipo === "guia" ? "Guía" : "Chofer"}. ${uno.auto ? `Ubicación automática, última señal ${momento(uno.auto)}` : "Todavía no activa su ubicación automática"}`)),
       h("span", { className: "ea-opciones" },
         h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, paraGuia(uno)) }, "WhatsApp"),
         boton("Copiar", (evento) => copiar(urlGuia(uno.codigo), evento.currentTarget), "ea-chico"),
