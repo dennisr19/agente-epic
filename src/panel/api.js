@@ -204,10 +204,10 @@ const rutas = {
     return respuesta
   },
   "POST compra": ({ env, catalogos, usuario, ahora, cuerpo }) => marcarCompra(env, catalogos, cuerpo, usuario, ahora),
-  "GET mapa": ({ env, usuario, ahora }) => verMapa(env, esDueno(env, usuario), ahora),
-  "POST equipo"({ env, usuario, ahora, cuerpo }) {
+  "GET mapa": async ({ env, usuario, ahora }) => ({ ...(await verMapa(env, ahora)), dueno: esDueno(env, usuario) }),
+  async "POST equipo"({ env, usuario, ahora, cuerpo }) {
     if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia los enlaces.")
-    return cambiarEquipo(env, cuerpo, ahora)
+    return { ...(await cambiarEquipo(env, cuerpo, ahora)), dueno: true }
   },
   "GET ingresadas": ({ env }) => verIngresadas(env),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),

@@ -22,9 +22,3 @@ CREATE TABLE agente_recogidas (
   codigo TEXT NOT NULL,
   en INTEGER NOT NULL
 );
--- El enlace para seguir a un grupo. Va unido a una reserva, así sirve aunque cambien de guía o de hora.
-CREATE TABLE agente_viajes (
-  codigo TEXT PRIMARY KEY NOT NULL,
-  reserva_id TEXT NOT NULL UNIQUE,
-  creado_en INTEGER NOT NULL
-);

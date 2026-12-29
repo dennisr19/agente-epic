@@ -218,6 +218,7 @@ main section:has(#epic-message) { display: none; }
 .ea-parada { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 14px; }
 .ea-parada > :last-child { flex: none; font-weight: 600; }
 .ea-si { color: var(--accent-foreground); }
+.ea-grupo .ea-pie:empty { display: none; }
 .ea-equipo { flex: none; }
 .ea-equipo .ea-pie input { flex: 1; min-height: 42px; font-size: 16px; }
 .ea button.ea-chico { font-size: 13px; font-weight: 600; }

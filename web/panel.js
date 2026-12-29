@@ -934,6 +934,7 @@
   async function prepararMapa() {
     if (mapa) return
     await cargarLeaflet()
+    const L = window.L
     mapa = L.map(lienzo, { zoomControl: false }).setView([9.41, -84.15], 12)
     mapa.attributionControl.setPrefix(false)
     L.control.zoom({ position: "topright", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(mapa)
@@ -944,15 +945,13 @@
 
   const haceCuanto = (en, ahora) => { const minutos = Math.floor((ahora - en) / 60000); return minutos < 2 ? "ahora mismo" : minutos < 60 ? `hace ${minutos} min` : `a las ${horaDe(en)}` }
   const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
-  const compartir = (evento, titulo, texto, url) => navigator.share
-    ? navigator.share({ title: titulo, text: texto, url }).catch(() => {})
-    : copiar(`${texto}\n${url}`, evento.currentTarget)
   const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
   const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo cada día que tengas tour, toca Compartir mi ubicación y marca a quién recogiste: ${urlGuia(codigo)}`
 
   function ponerAlfileres(grupos, ahora) {
     if (!mapa) return
+    const L = window.L
     const vivos = new Map(grupos.flatMap((grupo) => grupo.personas.filter(({ lugar }) => lugar).map((persona) => [persona.enlace, { ...persona, grupo }])))
     for (const [codigo, alfiler] of alfileres) if (!vivos.has(codigo)) { alfiler.remove(); alfileres.delete(codigo) }
     for (const [codigo, { nombre, lugar, grupo }] of vivos) {
@@ -971,11 +970,10 @@
   }
 
   function filaGrupo(grupo, ahora) {
-    const { tour, hora, estado, reservas, personas, viaje } = grupo
+    const { tour, hora, estado, reservas, personas } = grupo
     const clave = reservas[0].id
     const listas = reservas.filter(({ estado: marca }) => marca).length
     const lugar = personas.map((persona) => persona.lugar).filter(Boolean).sort((a, b) => b.en - a.en)[0]
-    const url = `${location.origin}/viaje/${viaje}`
     return h("details", { className: "ea-grupo", open: abiertosMapa.has(clave), ontoggle: ({ currentTarget }) => (currentTarget.open ? abiertosMapa.add(clave) : abiertosMapa.delete(clave)) },
       h("summary", {},
         h("span", { className: "ea-hora" }, hora ?? "—"),
@@ -987,8 +985,6 @@
         h("span", { className: una.estado === "no_llego" ? "ea-falla" : una.estado ? "ea-si" : "ea-tenue" }, una.estado ? `${una.estado === "subio" ? "Subió" : "No llegó"}, ${horaDe(una.marcada)}` : "Falta"))),
       h("div", { className: "ea-pie" },
         lugar && boton("Ver en el mapa", () => { encuadrado = true; mapa?.setView([lugar.lat, lugar.lng], 16); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico"),
-        boton(navigator.share ? "Compartir grupo" : "Copiar enlace del grupo", (evento) => compartir(evento, tour, `Epic Adventures: ${tour}, ${hora ?? ""}. Mira por dónde viene. See where your guide is:`, url), "ea-chico ea-fuerte"),
-        h("a", { className: "ea-boton ea-chico", href: url, target: "_blank", rel: "noreferrer" }, "Abrir"),
         !lugar && personas.filter(({ enlace }) => enlace).map((persona) => h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(persona.telefono, paraGuia({ ...persona, codigo: persona.enlace })) }, `Pedirle a ${persona.nombre.trim().split(/\s+/)[0]}`))))
   }
 
@@ -996,7 +992,7 @@
   const filasEquipo = h("div", {})
   const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
   const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
-    h("p", { className: "ea-tenue" }, "Cada uno tiene el suyo y siempre es el mismo. Ahí ve solo sus tours, marca quién subió y comparte por dónde va. También sale en el mensaje de la operación."),
+    h("p", { className: "ea-tenue" }, "Cada uno tiene el suyo y siempre es el mismo. Ahí ve solo sus tours, marca quién subió y comparte por dónde va. El mapa lo ven solo quienes entran a Epic con su usuario. También sale en el mensaje de la operación."),
     h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
 
   function pintarMapa({ grupos, equipo, ahora, dueno }) {

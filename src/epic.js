@@ -1,6 +1,6 @@
 import { archivoDeLaApp, ENCABEZADO } from "./aplicacion.js"
 import { atenderHotel } from "./hoteles.js"
-import { atenderGuia, atenderViaje } from "./mapa.js"
+import { atenderGuia } from "./mapa.js"
 import { trabajar } from "./index.js"
 import { anotarAutor, atender } from "./panel/api.js"
 
@@ -60,19 +60,15 @@ export const conAgente = (epic, panel) => ({
       return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
     const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname))
     if (archivo) return archivo
-    const [, cual] = /^\/(h\/[^/]+|guia|viaje)\/\w+$/.exec(pathname) ?? []
-    if (cual) {
-      const pagina = { guia: "guia", viaje: "viaje" }[cual] ?? "hotel"
-      return new Response(panel[pagina], {
+    const [, cual] = /^\/(h\/[^/]+|guia)\/\w+$/.exec(pathname) ?? []
+    if (cual)
+      return new Response(cual === "guia" ? panel.guia : panel.hotel, {
         headers: {
-          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
-          // El mapa exige saber qué sitio lo pide: va el dominio, nunca el código del enlace.
-          "Referrer-Policy": pagina === "viaje" ? "strict-origin-when-cross-origin" : "same-origin",
+          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": "same-origin",
+          "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
         },
       })
-    }
     if (pathname.startsWith("/api/guia/")) return atenderGuia(ajustes(env), peticion)
-    if (pathname.startsWith("/api/viaje/")) return atenderViaje(ajustes(env), peticion)
     if (pathname.startsWith("/api/hotel/")) {
       // Epic prepara su caché al atender algo suyo; sin eso, la reserva nueva no se vería en sus páginas.
       if (peticion.method === "POST") await (await epic.fetch(new Request(new URL("/api/auth/get-session", peticion.url)), env, ctx)).arrayBuffer()

@@ -112,23 +112,10 @@ export async function asegurarEquipo(env, ahora) {
       env.DB.prepare("INSERT OR IGNORE INTO agente_equipo (codigo, tipo, persona_id, creado_en) VALUES (?, ?, ?, ?)").bind(nuevoEnlace(), tipo, id, ahora)))
 }
 
-/** El enlace para seguir al grupo de cada reserva. */
-export async function asegurarViajes(env, reservas, ahora) {
-  if (!reservas.length) return new Map()
-  const buscar = async () => new Map((await env.DB.prepare("SELECT reserva_id, codigo FROM agente_viajes WHERE reserva_id IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(reservas)).all()).results.map(({ reserva_id, codigo }) => [reserva_id, codigo]))
-  const viajes = await buscar()
-  const faltan = reservas.filter((id) => !viajes.has(id))
-  if (!faltan.length) return viajes
-  await env.DB.batch(faltan.map((id) => env.DB.prepare("INSERT OR IGNORE INTO agente_viajes (codigo, reserva_id, creado_en) VALUES (?, ?, ?)").bind(nuevoEnlace(), id, ahora)))
-  return buscar()
-}
-
 /** Para el panel: los grupos de hoy en el mapa, y el enlace de cada guía y chofer. */
-export async function verMapa(env, dueno, ahora) {
+export async function verMapa(env, ahora) {
   await asegurarEquipo(env, ahora)
   const { hoy, grupos } = await enLaCalle(env, ahora)
-  const viajes = await asegurarViajes(env, grupos.flatMap(({ reservas }) => reservas.map(({ id }) => id)), ahora)
   const { results: equipo } = await env.DB.prepare(
     `SELECT e.codigo, e.tipo, e.usado_en, coalesce(g.name, d.name) AS nombre, coalesce(g.phone, d.phone) AS telefono FROM agente_equipo e
      LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
@@ -138,9 +125,9 @@ export async function verMapa(env, dueno, ahora) {
     .bind(env.ORGANIZACION_ID)
     .all()
   return {
-    hoy, ahora, dueno,
+    hoy, ahora,
     grupos: grupos.map(({ tour, hora, estado, reservas, personas }) => ({
-      tour, hora, estado, reservas, viaje: viajes.get(reservas[0].id),
+      tour, hora, estado, reservas,
       personas: personas.map(({ tipo, nombre, telefono, enlace, lugar }) => ({ tipo, nombre, telefono: numeroWhatsApp(telefono), enlace, lugar })),
     })),
     equipo: equipo.map(({ codigo, tipo, nombre, telefono, usado_en }) => ({ codigo, tipo, nombre, telefono: numeroWhatsApp(telefono), usado: usado_en })),
@@ -154,7 +141,7 @@ export async function cambiarEquipo(env, { codigo }, ahora) {
     env.DB.prepare("DELETE FROM agente_posiciones WHERE codigo = ?").bind(String(codigo)),
     env.DB.prepare("UPDATE agente_equipo SET codigo = ?, creado_en = ?, usado_en = NULL WHERE codigo = ?").bind(nuevo, ahora, String(codigo)),
   ])
-  return verMapa(env, true, ahora)
+  return verMapa(env, ahora)
 }
 
 const responder = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
@@ -167,7 +154,6 @@ async function verMisTours(env, persona, ahora) {
   const mio = ({ personas }) => personas.some((una) => clave(una) === clave(persona))
   const deHoy = grupos.filter(mio)
   const mios = deHoy.filter(({ primera }) => primera)
-  const viajes = await asegurarViajes(env, deHoy.map(({ reservas: [{ id }] }) => id), ahora)
   const lugar = await env.DB.prepare("SELECT en FROM agente_posiciones WHERE codigo = ?").bind(persona.codigo).first()
   const quienes = ({ personas }) => personas.filter((una) => clave(una) !== clave(persona)).map(({ tipo, nombre }) => ({ tipo, nombre }))
   return {
@@ -175,7 +161,7 @@ async function verMisTours(env, persona, ahora) {
     abre: mios.length ? Math.min(...mios.map(({ primera }) => primera)) - ANTES : null,
     cierra: mios.length ? Math.max(...mios.map(({ ultima }) => ultima)) + DESPUES : null,
     compartida: lugar?.en ?? null,
-    grupos: deHoy.map((grupo) => ({ tour: grupo.tour, hora: grupo.hora, con: quienes(grupo), viaje: viajes.get(grupo.reservas[0].id), reservas: grupo.reservas })),
+    grupos: deHoy.map((grupo) => ({ tour: grupo.tour, hora: grupo.hora, con: quienes(grupo), reservas: grupo.reservas })),
     manana: autorizada
       ? agrupar(await salidas(env, manana)).filter(mio).map((grupo) => ({
           tour: grupo.tour, hora: grupo.hora, con: quienes(grupo),
@@ -246,24 +232,6 @@ export async function atenderGuia(env, peticion, ahora = Date.now()) {
     console.error(JSON.stringify({ evento: "guia:falla", error: String(error?.stack ?? error).slice(0, 800) }))
     return responder({ error: "No se pudo enviar. Inténtalo otra vez." }, 500)
   }
-}
-
-/** El enlace de un grupo, para el hotel o el huésped: dónde viene, sin nombres ni hoteles de nadie. */
-export async function atenderViaje(env, peticion, ahora = Date.now()) {
-  const viaje = await env.DB.prepare("SELECT v.reserva_id, r.date FROM agente_viajes v JOIN reservations r ON r.id = v.reserva_id WHERE v.codigo = ? AND r.organization_id = ?")
-    .bind(new URL(peticion.url).pathname.split("/").at(-1), env.ORGANIZACION_ID)
-    .first()
-  if (peticion.method !== "GET" || !viaje) return responder({ error: "no_existe" }, 404)
-  const { hoy, grupos } = await enLaCalle(env, ahora)
-  const grupo = grupos.find(({ reservas }) => reservas.some(({ id }) => id === viaje.reserva_id))
-  if (!grupo) return responder({ estado: viaje.date > hoy ? "por_salir" : "terminado", quienes: [] })
-  return responder({
-    ahora, tour: grupo.tour, hora: grupo.hora,
-    // Lo que solo le sirve a la oficina no sale de aquí.
-    estado: { tarde: "en_camino", sin_noticias: "por_salir", sin_hora: "por_salir", nadie: "terminado" }[grupo.estado] ?? grupo.estado,
-    recogidas: grupo.reservas.filter(({ estado }) => estado).length, paradas: grupo.reservas.length,
-    quienes: grupo.personas.map(({ tipo, nombre, lugar }) => ({ tipo, nombre: primerNombre(nombre), lugar })),
-  })
 }
 
 /** Cada 5 minutos: avisa una sola vez si alguien sigue esperando, y borra las posiciones viejas. */

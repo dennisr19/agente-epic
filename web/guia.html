@@ -98,15 +98,7 @@ function fila(una, deHoy) {
 function grupo(uno, deHoy) {
   const personas = uno.reservas.reduce((total, { personas }) => total + personas, 0)
   const con = uno.con.map(({ tipo, nombre }) => `${tipo === "chofer" ? "chofer" : "guía"} ${nombre}`).join(", ")
-  return nodo("section", "grupo", nodo("header", "", nodo("h2", "", uno.tour), nodo("b", "", hora12(uno.hora)), nodo("p", "tenue", `${contar(personas, "persona", "personas")}${con ? `, con ${con}` : ""}`)), ...uno.reservas.map((una) => fila(una, deHoy)),
-    uno.viaje && Object.assign(nodo("button", "boton", "Enviar el mapa a mis huéspedes"), { type: "button", onclick: (evento) => enviarMapa(uno, evento.currentTarget) }))
-}
-/** El huésped abre el enlace y ve en el mapa por dónde viene su guía. */
-async function enviarMapa({ tour, viaje }, boton) {
-  const url = `${location.origin}/viaje/${viaje}`, text = `Epic Adventures, ${tour}. See where your guide is. Mira por dónde viene tu guía:`
-  if (navigator.share) return navigator.share({ text, url }).catch(() => {})
-  await navigator.clipboard.writeText(`${text}\n${url}`)
-  boton.textContent = "Enlace copiado"
+  return nodo("section", "grupo", nodo("header", "", nodo("h2", "", uno.tour), nodo("b", "", hora12(uno.hora)), nodo("p", "tenue", `${contar(personas, "persona", "personas")}${con ? `, con ${con}` : ""}`)), ...uno.reservas.map((una) => fila(una, deHoy)))
 }
 function pintar() {
   $("saludo").textContent = `Hola, ${datos.nombre}`
@@ -125,7 +117,7 @@ function pintarCompartir(falla) {
   $("estado").textContent = activo ? (perdido ? "Buscando señal" : "Compartiendo tu ubicación") : "Comparte por dónde vas"
   $("explica").textContent = temprano ? `Se puede compartir desde las ${reloj(datos.abre)}`
     : activo ? `${enviado ? `Enviada a las ${reloj(enviado)} ` : ""}Deja esta página abierta. Si bloqueas el teléfono o abres otra app, se detiene hasta que vuelvas.`
-    : "Epic y quien tenga el enlace de tu grupo ven dónde vas. Se apaga sola al terminar tus tours y no se guarda el recorrido."
+    : "Solo la oficina de Epic ve dónde vas. Se apaga sola al terminar tus tours y no se guarda el recorrido."
   $("interruptor").textContent = activo ? "Dejar de compartir" : "Compartir mi ubicación"
   $("interruptor").className = activo ? "boton" : "boton fuerte"
   $("interruptor").disabled = temprano

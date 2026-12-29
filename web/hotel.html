@@ -57,7 +57,6 @@ fieldset > h2, .campos > h2 { margin-bottom: 14px; }
 .tour[aria-pressed=true] > img { transform: scale(1.07); }
 .tour[aria-pressed=true]::after { content: "✓"; position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--lima); color: #1a2405; font-weight: 900; }
 .suave { min-height: 48px; padding: 0 20px; border-radius: 99px; background: var(--alta); font-weight: 700; }
-a.suave { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
 .tours + .suave { width: 100%; margin-top: 12px; }
 .calendario { max-width: 460px; padding: 14px; border-radius: 24px; background: var(--carta); border: 1px solid var(--linea); }
 .mes { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -475,7 +474,6 @@ function ficha(reserva) {
     nodo("p", "tenue", [contar(reserva.personas, "persona", "personas"), reserva.habitacion && `habitación ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.codigo].filter(Boolean).join(", ")))
   pie.append(nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
   if (reserva.recepcionista) pie.append(firma("Enviada por", reserva.recepcionista))
-  if (reserva.viaje) pie.append(Object.assign(nodo("a", "suave", "Ver por dónde viene"), { href: `/viaje/${reserva.viaje}`, target: "_blank" }))
   if (avisable(reserva)) pie.append(botonHuesped(reserva))
   if (cambiable(reserva) && reserva.solicitud?.estado !== "pendiente") pie.append(botonCambio(reserva))
   caja.append(mini, centro, pie)
