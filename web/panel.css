@@ -21,6 +21,15 @@ main section:has(#epic-message) { display: none; }
 .ea .ea-boton.ea-fuerte:hover:not(:disabled) { filter: brightness(.93); background: var(--primary); }
 .ea .ea-boton.ea-peligro { background: var(--destructive); border-color: var(--destructive); color: #fff; }
 .ea .ea-boton.ea-peligro:hover:not(:disabled) { filter: brightness(.93); background: var(--destructive); }
+/* En las páginas de Epic, fuera del panel. */
+.ea-borrar { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 40px; margin-left: auto; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--destructive); font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; }
+.ea-borrar:hover { background: var(--muted); }
+.ea-borrar:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+[data-slot="sheet-footer"] > .ea-borrar { min-height: 48px; margin: 0; }
+td > .ea-borrar { min-height: 32px; padding: 0 8px; vertical-align: middle; }
+td > .ea-borrar > span { display: none; }
+td > .ea-borrar + svg { display: inline-block; margin-left: 6px; vertical-align: middle; }
+main th[aria-label="Abrir reserva"] { width: 80px; }
 .ea-pregunta { flex: 1 1 260px; display: grid; gap: 4px; }
 .ea-pie > input[type="search"] { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid var(--input); border-radius: 10px; background: var(--background); font-size: 16px; }
 .ea-resto { padding: 14px 16px; border-top: 1px solid var(--border); }

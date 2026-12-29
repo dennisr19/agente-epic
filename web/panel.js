@@ -928,6 +928,80 @@
     return caja
   }
 
+  // En las páginas de Epic: un botón en cada fila de Reservas, en la ficha de una reserva y al editarla.
+
+  const BASURERO = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>'
+
+  /** Pregunta en una ventana y, al terminar, vuelve a cargar la lista para que ya no salga. */
+  async function preguntarEliminar(cual) {
+    const ventanaBorrar = h("dialog", { className: "ea ea-ventana", "aria-label": "Eliminar reserva" }, h("p", { className: "ea-pensando" }, "Buscando la reserva…"))
+    const cerrar = boton("No", () => ventanaBorrar.close())
+    const volver = () => (location.pathname.endsWith("/editar") ? location.assign("/reservas") : location.reload())
+    ventanaBorrar.addEventListener("close", () => ventanaBorrar.remove())
+    document.body.append(ventanaBorrar)
+    ventanaBorrar.showModal()
+    try {
+      const una = (await pedir("eliminar")).reservas.find(cual)
+      if (!una) throw new Error("Esa reserva ya no está en Epic.")
+      ventanaBorrar.replaceChildren(
+        h("h2", {}, `¿Eliminar ${una.codigo}?`), h("div", {}, datosReserva(una)),
+        h("p", {}, "Sale de Epic, de los reportes y de las cuentas. La puedes recuperar durante 30 días."),
+        ...una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso)),
+        h("div", { className: "ea-opciones" }, accion("Sí, eliminar", "eliminar", () => ({ reserva: una.id }), ({ texto }) => {
+          ventanaBorrar.addEventListener("close", volver)
+          ventanaBorrar.replaceChildren(h("h2", {}, "Reserva eliminada"), h("p", { role: "status" }, texto),
+            h("div", { className: "ea-opciones" }, boton("Listo", () => ventanaBorrar.close(), "ea-fuerte"),
+              accion("Recuperarla", "eliminar", () => ({ reserva: una.id, recuperar: true }), () => ventanaBorrar.close())))
+        }, "ea-peligro"), cerrar))
+    } catch (error) {
+      ventanaBorrar.replaceChildren(h("p", { className: "ea-falla" }, error.message), h("div", { className: "ea-opciones" }, cerrar))
+    }
+  }
+
+  /** La fila entera abre la reserva: el toque en el botón no debe llegarle. */
+  function botonBorrar(etiqueta, dentro, cual) {
+    const abrir = (evento) => {
+      if (evento.type === "keydown" && !["Enter", " "].includes(evento.key)) return
+      evento.preventDefault()
+      evento.stopPropagation()
+      preguntarEliminar(cual)
+    }
+    const control = h(dentro ? "span" : "button", { className: "ea-borrar", role: "button", tabIndex: 0, title: "Eliminar", "aria-label": etiqueta, onclick: abrir, onkeydown: abrir })
+    if (!dentro) control.type = "button"
+    control.innerHTML = `${BASURERO}<span>Eliminar</span>`
+    return control
+  }
+
+  let revision = null
+  /** Espera a que React termine de dibujar: un nodo ajeno antes de tiempo la haría empezar de nuevo. */
+  function revisarReservas() {
+    if (revision) return
+    revision = setTimeout(() => {
+      revision = null
+      const [, abierta] = /^\/reservas\/([^/]+)\/editar$/.exec(location.pathname) ?? []
+      const esCodigo = (nodo) => /^[A-Z]+\d+$/.test(nodo.textContent.trim())
+      const lista = (nodo) => nodo && !nodo.querySelector(":scope > .ea-borrar") && Object.keys(nodo.lastElementChild ?? {}).some((clave) => clave.startsWith("__reactFiber"))
+      if (abierta) {
+        for (const flecha of document.querySelectorAll('main button[aria-label="Volver a reservas"]'))
+          if (lista(flecha.parentElement)) flecha.parentElement.append(botonBorrar("Eliminar esta reserva", false, ({ id }) => id === decodeURIComponent(abierta)))
+        return
+      }
+      // La ficha que se abre al tocar una reserva, aquí y en Hoy.
+      for (const pie of document.querySelectorAll('[data-slot="sheet-content"] [data-slot="sheet-footer"]')) {
+        const codigo = [...pie.parentElement.querySelectorAll("span.tabular-nums")].find(esCodigo)?.textContent.trim()
+        if (codigo && pie.textContent.includes("Editar reserva") && lista(pie)) pie.append(botonBorrar(`Eliminar ${codigo}`, false, (una) => una.codigo === codigo))
+      }
+      if (location.pathname !== "/reservas") return
+      for (const etiqueta of document.querySelectorAll("main span.tabular-nums")) {
+        if (!esCodigo(etiqueta)) continue
+        const codigo = etiqueta.textContent.trim()
+        const fila = etiqueta.closest("tr")
+        const lugar = fila ? fila.lastElementChild : etiqueta.closest("button")?.firstElementChild?.lastElementChild
+        if (lista(lugar)) lugar.insertBefore(botonBorrar(`Eliminar ${codigo}`, true, (una) => una.codigo === codigo), lugar.lastElementChild)
+      }
+    }, 250)
+  }
+
   // ------------------------------------------------------------- Hoteles
 
   const vistaHoteles = h("div", { className: "ea-hoja" })
@@ -1295,6 +1369,7 @@
   }
 
   function montar() {
+    revisarReservas()
     const seccion = document.querySelector("#epic-message")?.closest("section")
     if (!seccion) return raiz.remove()
     // Antes de que React termine de montar la página, un nodo ajeno la haría empezar de nuevo.
