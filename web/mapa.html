@@ -59,10 +59,13 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .salida::after { content: ""; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; background: var(--lima); border: 3px solid #0c0a09; }
 .maplibregl-ctrl-top-right { top: env(safe-area-inset-top); }
 .maplibregl-ctrl-top-left { top: calc(62px + env(safe-area-inset-top)); }
-.maplibregl-ctrl-attrib { font-size: 12px; color: #1c1917; }
+.maplibregl-ctrl-attrib { font-size: 12px; color: #1c1917; max-width: calc(100vw - 92px); }
 .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; }
 .maplibregl-ctrl-group button { width: 46px; height: 46px; }
 .tres { font-weight: 800; color: #1c1917; font-size: 15px; }
+.maplibregl-ctrl-group .ancho { width: auto; min-width: 46px; padding: 0 12px; }
+.con-foto .nombre { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000, 0 0 5px #000; }
+#logo { position: absolute; z-index: 2; left: 16px; top: calc(108px + env(safe-area-inset-top)); }
 @keyframes late { 50% { opacity: .35; } }
 @keyframes onda { from { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 0 rgb(20 118 79 / .55); } to { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 20px rgb(20 118 79 / 0); } }
 @media (min-width: 760px) { #hoja { max-height: 70%; } }
@@ -72,6 +75,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 <body>
 <div id="mapa" role="region" aria-label="Mapa del recorrido de kayak"></div>
 <div id="cruz" hidden></div>
+<a id="logo" class="mapboxgl-ctrl-logo" href="https://www.mapbox.com/" target="_blank" rel="noreferrer" aria-label="Mapbox" hidden></a>
 <div id="arriba" role="status">Abriendo</div>
 <section id="hoja">
   <h1 id="titulo">Kayak en El Cocal</h1>
@@ -196,12 +200,37 @@ function prepararMapa() {
   for (const [texto, clase, punto] of [["Manglar", "", [-84.1757, 9.4432]], ["El Cocal", "pueblo", [-84.1733, 9.4383]], ["Boca Vieja", "pueblo", [-84.1660, 9.4362]], ["Quepos", "pueblo", [-84.1622, 9.4318]], ["Océano Pacífico", "agua", [-84.1755, 9.4358]]])
     new maplibregl.Marker({ element: nodo("div", `nombre ${clase}`, texto) }).setLngLat(punto).addTo(mapa)
   marcaSalida = new maplibregl.Marker({ element: nodo("div", "salida", nodo("span", "", "Salida de kayaks")), anchor: "bottom", offset: [0, 9] }).setLngLat(salida).addTo(mapa)
+  mapa.once("style.load", () => { listo = true; if (datos) pintar() })
   mapa.once("load", async () => {
+    mapa.getSource("recorrido").setData(lineas())
     try { mapa.getSource("base").setData(await pideBase) } catch { mapa.setLayoutProperty("calles", "visibility", "visible") }
     mapa.once("idle", () => traer("casas.json", "sha384-Ka2yFxrQhcsT/sp/ww+Tg/6U3Tjzd9kN+DwkxYKgZENaIfx+lfNljxaU0ssuluEw").then((casas) => mapa.getSource("casas").setData(casas)).catch(() => {}))
   })
 }
 let marcaSalida = null
+
+/** La foto satelital de Mapbox, si el dueño puso su código. El dibujo sigue debajo y se vuelve a él con un toque. */
+let foto = false, botonFoto = null, listo = false
+const recordar = (valor) => { try { return valor === undefined ? localStorage.getItem("fondo") : localStorage.setItem("fondo", valor) } catch { return null } }
+function verFoto(encendida) {
+  foto = encendida
+  botonFoto.textContent = foto ? "Dibujo" : "Foto"
+  mapa.setLayoutProperty("satelite", "visibility", foto ? "visible" : "none")
+  $("logo").hidden = !foto
+  document.body.classList.toggle("con-foto", foto)
+  if (foto) avisar()
+}
+function prepararFoto(codigo) {
+  document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", crossOrigin: "anonymous", integrity: "sha384-JDtzyVYFa2AzNGCcnCo74mTOJWa214VwjwvLD20IXDI47mOJdnX7C3pdOU9i45ch", href: "https://cdn.jsdelivr.net/npm/mapbox-gl@3.37.1/dist/mapbox-gl.css" }))
+  mapa.addSource("satelite", { type: "raster", tileSize: 256, maxzoom: 18, tiles: [`https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${codigo}`],
+    attribution: '© <a href="https://www.mapbox.com/about/maps" target="_blank" rel="noreferrer">Mapbox</a> © <a href="https://www.maxar.com/" target="_blank" rel="noreferrer">Maxar</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">Improve this map</a>' })
+  mapa.addLayer({ id: "satelite", type: "raster", source: "satelite", layout: { visibility: "none" } }, "recorrido-borde")
+  botonFoto = Object.assign(nodo("button", "tres ancho", ""), { type: "button", onclick: () => { verFoto(!foto); recordar(foto ? "foto" : "dibujo") } })
+  mapa.addControl({ onAdd: () => nodo("div", "maplibregl-ctrl maplibregl-ctrl-group", botonFoto), onRemove() {} }, "top-right")
+  // Si Mapbox corta el servicio, queda el dibujo.
+  mapa.on("error", ({ sourceId, error }) => { if (sourceId === "satelite" && [401, 402, 403, 429].includes(error?.status) && foto) { verFoto(false); avisar("La foto satelital no está disponible ahora. Sigue el mapa dibujado.") } })
+  verFoto(recordar() !== "dibujo")
+}
 
 const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
 const hora12 = (hora) => `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "a. m." : "p. m."}`
@@ -251,6 +280,7 @@ function pintar() {
     marcaSalida.setLngLat(salida)
     mapa.getSource("recorrido")?.setData(lineas())
   }
+  if (datos.satelite && !botonFoto && listo) prepararFoto(datos.satelite)
   const vivos = new Map(datos.personas.filter(({ lugar }) => lugar).map((uno) => [uno.nombre, uno]))
   for (const [nombre, marca] of alfileres) if (!vivos.has(nombre)) { cancelAnimationFrame(marca.paso); marca.remove(); alfileres.delete(nombre) }
   for (const [nombre, persona] of vivos) {

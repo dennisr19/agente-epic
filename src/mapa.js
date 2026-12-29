@@ -186,6 +186,19 @@ export async function enlaceDelMapa(env, usuario, ahora, cambiar = false) {
   return ajuste(env, "enlace_mapa")
 }
 
+/** El código público de Mapbox para la foto satelital: lo pega el dueño y se prueba antes de guardarlo. Vacío la apaga. */
+export async function guardarSatelite(env, usuario, ahora, codigo, buscar = fetch) {
+  if (codigo) {
+    if (codigo.startsWith("sk.")) throw new Aviso("Ese código es secreto y no sirve aquí. Copia el que empieza con pk.")
+    if (!/^pk\.[\w-]+\.[\w-]+$/.test(codigo)) throw new Aviso("Ese código no está completo. Debe empezar con pk.")
+    const respuesta = await buscar(`https://api.mapbox.com/v4/mapbox.satellite/14/4361/7760.jpg90?access_token=${codigo}`, { headers: { referer: "https://sistemaepiccr.com/" } }).catch(() => null)
+    if (!respuesta?.ok) throw new Aviso(respuesta && respuesta.status < 500 ? "Mapbox no aceptó ese código. Cópialo de nuevo." : "Mapbox no respondió. Prueba en un momento.")
+  }
+  await guardarAjuste(env, "satelite", codigo, usuario, ahora)
+  return { satelite: Boolean(codigo) }
+}
+export const haySatelite = async (env) => Boolean(await ajuste(env, "satelite"))
+
 /** La próxima salida de kayak confirmada, para saber cuándo habrá alguien en el agua. */
 async function proximoKayak(env, ahora) {
   const { fecha, hora } = enCostaRica(ahora)
@@ -200,13 +213,13 @@ async function proximoKayak(env, ahora) {
 
 /** Lo que ve quien abre el enlace del dueño: solo nombres, tour y lugar. Ni clientes ni teléfonos. */
 async function verEnlaceMapa(env, ahora) {
-  const [{ grupos, equipo }, salida, proximo] = await Promise.all([verMapa(env, ahora), ajuste(env, "salida_kayak"), proximoKayak(env, ahora)])
+  const [{ grupos, equipo }, salida, proximo, satelite] = await Promise.all([verMapa(env, ahora), ajuste(env, "salida_kayak"), proximoKayak(env, ahora), ajuste(env, "satelite")])
   const enCurso = grupos.filter(({ estado }) => !["terminado", "nadie", "sin_hora"].includes(estado))
   const personas = equipo.map(({ codigo, nombre, tipo, lugar }) => {
     const grupo = enCurso.find((uno) => uno.personas.some(({ enlace }) => enlace === codigo))
     return { nombre, tipo, lugar, tour: grupo?.tour ?? null, hora: grupo?.hora ?? null, estado: grupo?.estado ?? null, kayak: esKayak(grupo?.tour) }
   })
-  return { ahora, personas: personas.filter(({ lugar, kayak }) => lugar || kayak), salida: salida ? JSON.parse(salida) : null, proximo }
+  return { ahora, personas: personas.filter(({ lugar, kayak }) => lugar || kayak), salida: salida ? JSON.parse(salida) : null, proximo, satelite: satelite || null }
 }
 
 const responder = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })

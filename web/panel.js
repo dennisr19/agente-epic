@@ -1235,21 +1235,31 @@
 
   /** Solo para el dueño: el mapa en una página propia, que abre sin iniciar sesión. */
   const directo = h("section", { className: "ea-tarjeta ea-conectados" })
-  function pintarDirecto({ enlace }) {
+  function pintarDirecto({ enlace, satelite }) {
     directo.hidden = !enlace
-    if (!enlace || directo.dataset.enlace === enlace) return
-    directo.dataset.enlace = enlace
+    const version = `${enlace} ${satelite}`
+    if (!enlace || directo.dataset.version === version) return
+    directo.dataset.version = version
     const url = `${location.origin}/mapa/${enlace}`
     directo.replaceChildren(h("h3", {}, "Mapa del kayak sin iniciar sesión"),
       h("p", { className: "ea-tenue ea-nadie" }, "Quien tenga este enlace ve dónde van los guías. Si llega a otra persona, cámbialo y el anterior deja de abrir."),
       h("div", { className: "ea-pie" },
         h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: url }, "Abrir"),
         boton("Copiar enlace", (evento) => copiar(url, evento.currentTarget), "ea-chico"),
-        accion("Cambiar enlace", "enlace_mapa", () => (confirm("El enlace actual dejará de abrir. ¿Lo cambio?") ? {} : null), pintarDirecto, "ea-chico")))
+        accion("Cambiar enlace", "enlace_mapa", () => (confirm("El enlace actual dejará de abrir. ¿Lo cambio?") ? {} : null), pintarDirecto, "ea-chico")),
+      satelite
+        ? h("div", { className: "ea-linea" }, h("div", {}, h("strong", {}, "Foto satelital encendida")), accion("Quitar foto", "satelite", () => ({ codigo: "" }), pintarDirecto, "ea-chico"))
+        : casillaSatelite())
+  }
+  /** El dueño pega aquí su código de Mapbox: nadie más lo ve ni pasa por el chat. */
+  function casillaSatelite() {
+    const casilla = h("input", { type: "text", placeholder: "pk.", autocomplete: "off", spellcheck: false, autocapitalize: "off" })
+    return h("div", { className: "ea-pie ea-satelite" }, h("label", { className: "ea-campo" }, "Foto satelital: pega aquí tu código de Mapbox", casilla),
+      accion("Encender foto", "satelite", () => (casilla.value.trim() ? { codigo: casilla.value.trim() } : (casilla.focus(), null)), pintarDirecto, "ea-chico"))
   }
 
-  function pintarMapa({ grupos, equipo, ahora, dueno, enlace }) {
-    pintarDirecto({ enlace })
+  function pintarMapa({ grupos, equipo, ahora, dueno, enlace, satelite }) {
+    pintarDirecto({ enlace, satelite })
     const orden = ["tarde", "sin_noticias", "en_camino", "por_salir", "sin_hora", "en_tour", "nadie", "terminado"]
     listaGrupos.replaceChildren(...(grupos.length
       ? [...grupos].sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado)).map((grupo) => filaGrupo(grupo, ahora))

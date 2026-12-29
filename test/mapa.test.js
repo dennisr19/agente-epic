@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { atender } from "../src/panel/api.js"
-import { agrupar, atenderEnlaceMapa, atenderGuia, cambiarEquipo, enlaceDelMapa, verMapa, vigilarMapa } from "../src/mapa.js"
+import { agrupar, atenderEnlaceMapa, atenderGuia, cambiarEquipo, enlaceDelMapa, guardarSatelite, haySatelite, verMapa, vigilarMapa } from "../src/mapa.js"
 import { verEnvios } from "../src/operacion.js"
 import { preparar } from "./base.js"
 
@@ -207,4 +207,20 @@ test("el enlace del dueño abre el mapa sin clientes ni teléfonos, y al cambiar
   assert.equal((await pedir("otro", "07:22")).http, 404)
   const nuevo = await enlaceDelMapa(env, "dueno", 3, true)
   assert.deepEqual([(await pedir(enlace, "07:23")).http, (await pedir(nuevo, "07:23")).http], [404, 200])
+})
+
+test("la foto satelital solo se enciende con un código que Mapbox acepta", async () => {
+  const { env } = await calle()
+  const codigo = await enlaceDelMapa(env, "dueno", 1)
+  const visto = async () => (await (await atenderEnlaceMapa(env, new Request(`${ORIGEN}/api/mapa/${codigo}`), A_LAS("06:00"))).json()).satelite
+  const mapbox = (estado) => async (url) => { assert.match(url, /^https:\/\/api\.mapbox\.com\//); return new Response("", { status: estado }) }
+  assert.equal(await visto(), null)
+  await assert.rejects(guardarSatelite(env, "dueno", 2, "sk.uno.dos", mapbox(200)), /secreto/)
+  await assert.rejects(guardarSatelite(env, "dueno", 2, "pk.uno", mapbox(200)), /completo/)
+  await assert.rejects(guardarSatelite(env, "dueno", 2, "pk.uno.dos", mapbox(401)), /no aceptó/)
+  assert.equal(await haySatelite(env), false)
+  assert.deepEqual(await guardarSatelite(env, "dueno", 3, "pk.uno.dos", mapbox(200)), { satelite: true })
+  assert.equal(await visto(), "pk.uno.dos")
+  await guardarSatelite(env, "dueno", 4, "")
+  assert.equal(await visto(), null)
 })
