@@ -1146,8 +1146,7 @@
       L.polyline(canal, { color: "#fff", weight: 8, interactive: false }).addTo(mapa)
       L.polyline(canal, { color: "#0369a1", weight: 4, interactive: false }).addTo(mapa)
     }
-    for (const [texto, punto] of [["Manglar de El Cocal", [9.4435, -84.1748]], ["El Cocal", [9.4379, -84.1735]], ["Estero", [9.4362, -84.1666]]])
-      L.tooltip({ permanent: true, direction: "center", className: "ea-sendero ea-canal" }).setLatLng(punto).setContent(texto).addTo(mapa)
+    L.tooltip({ permanent: true, direction: "center", className: "ea-sendero ea-canal" }).setLatLng([9.4435, -84.1748]).setContent("Manglar de El Cocal").addTo(mapa)
     const acercado = () => { lienzo.dataset.lejos = mapa.getZoom() < 15 ? "si" : "" }
     mapa.on("zoomend", acercado)
     acercado()
@@ -1158,7 +1157,7 @@
   const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
   const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
-  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic, no hay que instalar nada. El día de tu tour ábrelo, toca Compartir mi ubicación y deja la página abierta. La oficina ve dónde vas solo en las horas de tus tours: ${urlGuia(codigo)}`
+  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic, ábrelo y sigue los 3 pasos para que la oficina vea dónde vas. Es una sola vez y toma unos 2 minutos. Se ve siempre, también cuando no tienes tour, y la apagas cuando quieras en la app: ${urlGuia(codigo)}`
 
   const verZona = (zona) => { mapa?.fitBounds(zona); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
   /** El kayak de mar y el alquiler no pasan por el manglar. */
@@ -1218,17 +1217,20 @@
   const filasEquipo = h("div", {})
   const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
   const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
-    h("p", { className: "ea-tenue" }, "No hay que instalar nada. El día del tour la persona abre su enlace, toca Compartir mi ubicación y deja la página abierta. Con el teléfono bloqueado se queda su último punto. El mapa lo ven solo quienes entran a Epic con su usuario."),
+    h("p", { className: "ea-tenue" }, "Envíaselo una vez. Su página la lleva por 3 pasos: instalar la app gratis Traccar Client, conectarla y encenderla. Desde ese día la ves sola, también sin tour y con el teléfono bloqueado. El mapa lo ven solo quienes entran a Epic con su usuario."),
     h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
 
   /** Quién ya dio el permiso, dónde está y cuándo dio señal. */
   const conectados = h("section", { className: "ea-tarjeta ea-conectados" })
   function filaConectado(uno, ahora) {
-    const { nombre, tipo, lugar, auto } = uno
+    const { nombre, tipo, lugar, siempre, auto } = uno
     const donde = lugar && nombreDelLugar(lugar)
     return h("div", { className: "ea-linea" },
-      h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`)),
-      lugar && h("span", { className: "ea-opciones" }, boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico")))
+      h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`),
+        auto && !siempre && h("p", { className: "ea-aviso-fila" }, "Se conectó cuando la ubicación se veía solo en horas de tour. Falta que abra su enlace y toque Conectar para verla siempre.")),
+      h("span", { className: "ea-opciones" },
+        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
+        auto && !siempre && h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, `Hola ${nombre.trim().split(/\s+/)[0]}. Ahora la oficina de Epic quiere ver tu ubicación siempre, también cuando no tienes tour. Si estás de acuerdo, abre tu enlace, toca Conectar y acepta: ${urlGuia(uno.codigo)}`) }, "Pedírselo")))
   }
 
   function pintarMapa({ grupos, equipo, ahora, dueno }) {
