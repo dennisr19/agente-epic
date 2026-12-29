@@ -1,6 +1,6 @@
 import { archivoDeLaApp, ENCABEZADO } from "./aplicacion.js"
 import { atenderHotel } from "./hoteles.js"
-import { atenderGuia } from "./mapa.js"
+import { atenderEnlaceMapa, atenderGuia } from "./mapa.js"
 import { trabajar } from "./index.js"
 import { anotarAutor, atender } from "./panel/api.js"
 
@@ -60,14 +60,15 @@ export const conAgente = (epic, panel) => ({
       return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
     const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname))
     if (archivo) return archivo
-    const [, cual] = /^\/(h\/[^/]+|guia)\/\w+$/.exec(pathname) ?? []
+    const [, cual] = /^\/(h\/[^/]+|guia|mapa)\/\w+$/.exec(pathname) ?? []
     if (cual)
-      return new Response(cual === "guia" ? panel.guia : panel.hotel, {
+      return new Response(panel[cual] ?? panel.hotel, {
         headers: {
-          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": "same-origin",
+          "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": cual === "mapa" ? "strict-origin" : "same-origin",
           "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
         },
       })
+    if (pathname.startsWith("/api/mapa/")) return atenderEnlaceMapa(ajustes(env), peticion)
     if (pathname.startsWith("/api/guia/")) return atenderGuia(ajustes(env), peticion)
     if (pathname.startsWith("/api/hotel/")) {
       // Epic prepara su caché al atender algo suyo; sin eso, la reserva nueva no se vería en sus páginas.

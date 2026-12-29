@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { atender } from "../src/panel/api.js"
-import { agrupar, atenderGuia, cambiarEquipo, verMapa, vigilarMapa } from "../src/mapa.js"
+import { agrupar, atenderEnlaceMapa, atenderGuia, cambiarEquipo, enlaceDelMapa, verMapa, vigilarMapa } from "../src/mapa.js"
 import { verEnvios } from "../src/operacion.js"
 import { preparar } from "./base.js"
 
@@ -181,4 +181,30 @@ test("el mapa lo abre solo quien tiene usuario en Epic", async () => {
   assert.deepEqual([propio.equipo.length, propio.dueno], [3, false])
   assert.deepEqual(await abrir(null), { error: "Vuelve a iniciar sesión en Epic.", http: 401 })
   assert.equal((await abrir({ email: "otro@otra.test", organizationId: "x" })).http, 401)
+})
+
+test("el enlace del dueño abre el mapa sin clientes ni teléfonos, y al cambiarlo el anterior se apaga", async () => {
+  const { base, env, guia } = await calle()
+  base.exec("UPDATE tours SET name = 'Kayak al Manglar' WHERE id = 't1'; UPDATE tours SET name = 'Sea Kayaking Tour' WHERE id = 't2'")
+  const enlace = await enlaceDelMapa(env, "dueno", 1)
+  assert.equal(await enlaceDelMapa(env, "dueno", 2), enlace)
+  const pedir = async (codigo, hora, cuerpo, origin = ORIGEN) => {
+    const respuesta = await atenderEnlaceMapa(env, new Request(`${ORIGEN}/api/mapa/${codigo}`, cuerpo && { method: "POST", headers: { origin }, body: JSON.stringify(cuerpo) }), A_LAS(hora))
+    return { http: respuesta.status, ...(await respuesta.json()) }
+  }
+  const temprano = await pedir(enlace, "06:00")
+  assert.deepEqual(temprano.proximo, { fecha: "2027-01-11", hora: "07:30", tour: "Kayak al Manglar" })
+  assert.deepEqual(temprano.personas.map(({ nombre, lugar }) => [nombre, lugar]), [["Ana Mora", null], ["César Solano", null]])
+  await guia("César Solano", "07:20", AQUI)
+  const visto = await pedir(enlace, "07:21")
+  assert.equal(visto.personas.find(({ nombre }) => nombre === "César Solano").lugar.lat, 9.43)
+  assert.ok(!/Laura|Tom|telefono|enlace/.test(JSON.stringify(visto)))
+  assert.equal((await pedir(enlace, "14:00")).proximo, null)
+  // Mover la salida: solo desde la propia página y cerca de El Cocal.
+  assert.equal((await pedir(enlace, "07:22", { salida: { lat: 9.4371, lng: -84.1684 } }, "https://otra.test")).http, 403)
+  assert.equal((await pedir(enlace, "07:22", { salida: { lat: 9.9, lng: -84.1684 } })).http, 400)
+  assert.deepEqual((await pedir(enlace, "07:22", { salida: { lat: 9.4371, lng: -84.1684, x: 1 } })).salida, { lat: 9.4371, lng: -84.1684 })
+  assert.equal((await pedir("otro", "07:22")).http, 404)
+  const nuevo = await enlaceDelMapa(env, "dueno", 3, true)
+  assert.deepEqual([(await pedir(enlace, "07:23")).http, (await pedir(nuevo, "07:23")).http], [404, 200])
 })

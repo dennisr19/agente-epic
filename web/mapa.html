@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapa de guías, Epic Adventures</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Mapa Epic">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0c0a09">
+<link rel="apple-touch-icon" href="/api/agente/icono-180.png">
+<link rel="icon" href="/api/agente/icono-192.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..900&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js" integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous" defer></script>
+<style>
+:root { --noche: #0c0a09; --carta: #1a1715; --alta: #2b2622; --tinta: #fafaf9; --tenue: #c4bcb5; --lima: #bbf451; --menta: #2ee6a6; --ambar: #ffc53d; --mal: #ff9a8f; }
+* { box-sizing: border-box; margin: 0; min-width: 0; }
+html, body { height: 100%; overflow: hidden; background: #f4efe4; }
+body { color: var(--tinta); font: 16px/1.4 Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+:focus-visible { outline: 3px solid var(--lima); outline-offset: 2px; }
+[hidden] { display: none !important; }
+#mapa { position: absolute; inset: 0; font: inherit; }
+#arriba { position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top)); left: 12px; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 18px; border-radius: 99px; background: var(--noche); font-weight: 800; box-shadow: 0 4px 18px rgb(0 0 0 / .28); }
+#arriba::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--menta); animation: late 1.6s infinite; }
+#arriba.perdido::before { background: var(--ambar); animation: none; }
+#hoja { position: absolute; z-index: 2; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: min(400px, 100% - 24px); max-height: 42%; overflow-y: auto; padding: 14px; border-radius: 24px; background: var(--noche); box-shadow: 0 8px 30px rgb(0 0 0 / .34); display: grid; gap: 12px; }
+#hoja h1 { font-size: 19px; font-weight: 800; line-height: 1.25; padding: 2px 4px; }
+.tenue { color: var(--tenue); font-size: 15px; }
+#hoja > .tenue { padding: 0 4px; }
+#gente { display: grid; gap: 8px; }
+.persona { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 12px; align-items: center; width: 100%; padding: 10px; border-radius: 18px; background: var(--carta); text-align: left; }
+.persona i { grid-row: span 2; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #14764f; font-style: normal; font-weight: 800; }
+.persona b { font-size: 17px; line-height: 1.2; }
+.persona[data-estado="vieja"] i, .alfiler[data-estado="vieja"] b { background: #78716c; }
+.persona[data-estado="tarde"] i, .alfiler[data-estado="tarde"] b { background: #c2321f; }
+.persona[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--lima); }
+.botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.botones button { flex: 1 1 auto; min-height: 46px; padding: 4px 16px; border-radius: 99px; background: var(--alta); font-weight: 700; }
+.botones .fuerte { background: var(--lima); color: #1a2405; }
+.falla { color: var(--mal); font-weight: 700; padding: 0 4px; }
+#cruz { position: absolute; z-index: 1; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; border: 3px solid #0c0a09; box-shadow: 0 0 0 3px #fff, inset 0 0 0 3px #fff; pointer-events: none; }
+#cruz::before, #cruz::after { content: ""; position: absolute; background: #0c0a09; }
+#cruz::before { left: 22px; top: 12px; width: 4px; height: 24px; }
+#cruz::after { left: 12px; top: 22px; width: 24px; height: 4px; }
+.alfiler { display: grid; justify-items: center; gap: 4px; cursor: pointer; z-index: 3; }
+.alfiler b { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 3px solid #fff; background: #14764f; color: #fff; font-size: 15px; font-weight: 800; box-shadow: 0 3px 12px rgb(0 0 0 / .45); }
+.alfiler span { padding: 2px 10px; border-radius: 99px; background: #fff; color: #1c1917; font-size: 14px; font-weight: 800; box-shadow: 0 1px 6px rgb(0 0 0 / .35); white-space: nowrap; }
+.alfiler[data-estado="viva"] b { animation: onda 2s infinite; }
+.nombre { color: #14532d; font-size: 14px; font-weight: 800; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 4px #fff; }
+.nombre.pueblo { color: #44403c; }
+.nombre.agua { color: #075985; }
+.salida { display: grid; justify-items: center; pointer-events: none; }
+.salida span { padding: 4px 11px; border-radius: 99px; background: #0c0a09; color: #fff; font-size: 13px; font-weight: 800; white-space: nowrap; }
+.salida::after { content: ""; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; background: var(--lima); border: 3px solid #0c0a09; }
+.maplibregl-ctrl-top-right { top: env(safe-area-inset-top); }
+.maplibregl-ctrl-top-left { top: calc(62px + env(safe-area-inset-top)); }
+.maplibregl-ctrl-attrib { font-size: 12px; color: #1c1917; }
+.maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; }
+.maplibregl-ctrl-group button { width: 46px; height: 46px; }
+.tres { font-weight: 800; color: #1c1917; font-size: 15px; }
+@keyframes late { 50% { opacity: .35; } }
+@keyframes onda { from { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 0 rgb(20 118 79 / .55); } to { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 20px rgb(20 118 79 / 0); } }
+@media (min-width: 760px) { #hoja { max-height: 70%; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<div id="mapa" role="region" aria-label="Mapa del recorrido de kayak"></div>
+<div id="cruz" hidden></div>
+<div id="arriba" role="status">Abriendo</div>
+<section id="hoja">
+  <h1 id="titulo">Kayak en El Cocal</h1>
+  <p class="tenue" id="detalle"></p>
+  <div id="gente"></div>
+  <p class="falla" id="falla" role="alert" hidden></p>
+  <div class="botones" id="normales"><button type="button" id="ver-kayak">Ver el recorrido</button><button type="button" id="ver-todos" hidden>Ver a todos</button><button type="button" id="mover">Mover la salida</button></div>
+  <div class="botones" id="editando" hidden><button type="button" class="fuerte" id="guardar">Guardar aquí</button><button type="button" id="cancelar">Cancelar</button></div>
+</section>
+<script>
+const $ = (id) => document.getElementById(id)
+const nodo = (etiqueta, clase, ...dentro) => { const uno = Object.assign(document.createElement(etiqueta), { className: clase }); uno.append(...dentro); return uno }
+const ruta = "/api/mapa/" + location.pathname.split("/").pop()
+const DATOS = "https://cdn.jsdelivr.net/gh/dennisr19/agente-epic@69b479e841451f6beece254c8433ed011fddb261/data/"
+const traer = (archivo, integrity) => fetch(DATOS + archivo, { integrity }).then((respuesta) => respuesta.json())
+/** El fondo se pide antes de que cargue la librería del mapa: así aparecen juntos. */
+const pideBase = traer("base.json", "sha384-GknHmhSB0sK+vDBvARjVNjA2oFM7Du18C987CEU7FKHsJkicVX35LP2sJrDj6rJn")
+pideBase.catch(() => {})
+
+/** Los canales del manglar, de OpenStreetMap (licencia ODbL): pasos en cienmilésimas de grado desde 9,37 y -84,16. */
+const TRONCO = "6480,-765 80,-30 80,-10 100,3 99,0 76,-50 113,-23 43,-12 34,-23 51,-24 52,-11 29,26 30,7 31,-20 7,-45 -21,-44 -34,-35 -42,-22 -16,-15 -5,-24 12,-20 20,-23 38,-13 23,-15 16,-28 21,-13 19,4 29,0 16,-13 33,-28 34,-9 39,-12 29,-10 23,-20 32,-22 27,-34"
+const OESTE = "7598,-1373 27,-37 13,-51 0,-37 -17,-56 -11,-49 26,-30 14,-45 32,-52 44,-7 53,-54"
+const ESTE = "7280,-1188 50,42 44,41 25,31 23,32 22,11 22,-2 27,-8 19,4 9,15 -2,24 6,22 17,9 14,-6 24,-15 14,-2 23,8 54,28 28,8 30,0 19,15 5,12 -5,16 -14,2 -18,-6 -17,-2 -19,7 -47,17 -32,17 -6,10 1,11 14,8 11,0 11,-5 18,-7 18,5 9,23 15,18 15,4 13,-4 10,-14 4,-28 16,-20 14,2 13,19 15,34 17,66 -1,20"
+const trazar = (tramo) => {
+  let y = 0, x = 0
+  return tramo.split(" ").map((paso) => { const [dy, dx] = paso.split(",").map(Number); y += dy; x += dx; return [-84.16 + x / 1e5, 9.37 + y / 1e5] })
+}
+/** Redondea las esquinas, que en el agua no existen. */
+const suavizar = (linea, veces = 3) => {
+  for (; veces; veces--) linea = [linea[0], ...linea.slice(1).flatMap(([x, y], i) => { const [a, b] = linea[i]; return [[a * .75 + x * .25, b * .75 + y * .25], [a * .25 + x * .75, b * .25 + y * .75]] }), linea.at(-1)]
+  return linea
+}
+const metros = ([a, b], [c, d]) => Math.hypot((a - c) * 109800, (b - d) * 110600)
+/** El punto más cercano de una línea: a cuántos metros queda y cuánto se ha recorrido hasta ahí. */
+function acercar(punto, linea) {
+  let mejor = { lejos: Infinity }, hecho = 0
+  for (let i = 1; i < linea.length; i++) {
+    const [a, b] = [linea[i - 1], linea[i]], largo = metros(a, b)
+    const [ux, uy, px, py] = [(b[0] - a[0]) * 109800, (b[1] - a[1]) * 110600, (punto[0] - a[0]) * 109800, (punto[1] - a[1]) * 110600]
+    const t = largo ? Math.max(0, Math.min(1, (px * ux + py * uy) / largo ** 2)) : 0
+    const sitio = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], lejos = metros(punto, sitio)
+    if (lejos < mejor.lejos) mejor = { lejos, sitio, i, recorrido: hecho + t * largo }
+    hecho += largo
+  }
+  return { ...mejor, total: hecho }
+}
+const tronco = trazar(TRONCO), oeste = trazar(OESTE), este = trazar(ESTE)
+const union = tronco.findIndex(([x, y]) => metros([x, y], este[0]) < 1)
+let salida = [-84.1685, 9.4373], recorridos = []
+function armarRecorridos() {
+  // Entra al canal un poco más arriba del punto más cercano, como lo haría un kayak.
+  const { sitio, i } = acercar(salida, tronco.slice(0, union))
+  const desde = tronco.findIndex((punto, n) => n >= i && metros(punto, sitio) > 50)
+  recorridos = [[...tronco.slice(desde), ...oeste.slice(1)], [...tronco.slice(desde, union), ...este]].map((linea) => suavizar([salida, ...linea]))
+}
+armarRecorridos()
+const km = (m) => m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`
+function lugarDe({ lat, lng }) {
+  const punto = [lng, lat], directo = metros(punto, salida)
+  if (directo < 60) return "En la salida de kayaks"
+  const cerca = recorridos.map((linea) => acercar(punto, linea)).sort((a, b) => a.lejos - b.lejos)[0]
+  return cerca.lejos < 60 ? `En el agua, a ${km(cerca.recorrido)} de la salida` : `Fuera del recorrido, a ${km(directo)} de la salida`
+}
+
+const CAJA = [[-84.1792, 9.4350], [-84.1648, 9.4494]]
+const FONDO = [[-84.20, 9.37], [-84.12, 9.475]]
+let mapa = null, datos = null, siguiendo = null, editando = false, cargada = Date.now(), tresD = false
+const alfileres = new Map()
+const suelto = () => innerWidth < 760
+const margen = () => suelto() ? { top: 76, left: 22, right: 22, bottom: $("hoja").offsetHeight + 30 } : { top: 60, left: 440, right: 80, bottom: 50 }
+const encuadrar = (caja, opciones) => mapa.fitBounds(caja, { padding: margen(), maxZoom: 17, pitch: tresD ? 55 : 0, ...opciones })
+const vacio = { type: "FeatureCollection", features: [] }
+const lineas = () => ({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: recorridos } })
+const segun = (...pasos) => ["interpolate", ["exponential", 1.6], ["zoom"], ...pasos]
+
+function prepararMapa() {
+  const { maplibregl } = window
+  const es = (t) => ["==", ["get", "t"], t]
+  mapa = new maplibregl.Map({
+    container: "mapa", bounds: CAJA, fitBoundsOptions: { padding: margen() }, maxZoom: 19.5, maxPitch: 65, attributionControl: false,
+    style: {
+      version: 8,
+      sources: { base: { type: "geojson", data: vacio, tolerance: .2 }, casas: { type: "geojson", data: vacio, tolerance: .1 }, recorrido: { type: "geojson", data: lineas(), tolerance: 0 },
+        calles: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19 } },
+      layers: [
+        { id: "tierra", type: "background", paint: { "background-color": "#f4efe4" } },
+        { id: "calles", type: "raster", source: "calles", layout: { visibility: "none" } },
+        { id: "bosque", type: "fill", source: "base", filter: es("bosque"), paint: { "fill-color": "#dbe9cd" } },
+        { id: "manglar", type: "fill", source: "base", filter: es("manglar"), paint: { "fill-color": "#a5d1ab" } },
+        { id: "playa", type: "fill", source: "base", filter: es("playa"), paint: { "fill-color": "#f3dfae" } },
+        { id: "rio", type: "line", source: "base", filter: es("rio"), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#8cc6e0", "line-width": segun(13, 1, 17, 7) } },
+        { id: "agua", type: "fill", source: "base", filter: es("agua"), paint: { "fill-color": "#8cc6e0" } },
+        { id: "orilla", type: "line", source: "base", filter: es("agua"), paint: { "line-color": "#5fa9c9", "line-width": 1 } },
+        { id: "via-borde", type: "line", source: "base", filter: ["all", es("via"), [">=", ["get", "n"], 0]], minzoom: 13, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#cfc4b4", "line-width": segun(13, ["+", 1.5, ["get", "n"]], 18, ["+", 12, ["*", 5, ["get", "n"]]]) } },
+        { id: "via", type: "line", source: "base", filter: ["all", es("via"), [">=", ["get", "n"], 0]], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", [">=", ["get", "n"], 3], "#ffd98a", "#ffffff"], "line-width": segun(13, ["+", .6, ["get", "n"]], 18, ["+", 9, ["*", 5, ["get", "n"]]]) } },
+        { id: "senda", type: "line", source: "base", filter: ["all", es("via"), ["==", ["get", "n"], -1]], minzoom: 14, paint: { "line-color": "#a16207", "line-width": 1.6, "line-dasharray": [2, 1.5] } },
+        { id: "muelle", type: "line", source: "base", filter: es("muelle"), minzoom: 14, paint: { "line-color": "#78716c", "line-width": 2 } },
+        { id: "casas-planas", type: "fill", source: "casas", minzoom: 13.5, paint: { "fill-color": "#d9cbb8", "fill-outline-color": "#bba98f" } },
+        { id: "recorrido-borde", type: "line", source: "recorrido", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": segun(13, 6, 18, 14) } },
+        { id: "recorrido", type: "line", source: "recorrido", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#0b4fc4", "line-width": segun(13, 3, 18, 8) } },
+        { id: "casas", type: "fill-extrusion", source: "casas", minzoom: 14, layout: { visibility: "none" }, paint: { "fill-extrusion-color": "#d9cbb8", "fill-extrusion-height": 5, "fill-extrusion-opacity": .9 } },
+      ],
+    },
+  })
+  mapa.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>, Overture Maps' }), "top-left")
+  mapa.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right")
+  mapa.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 17 } }), "top-right")
+  mapa.addControl({
+    onAdd() {
+      const boton = Object.assign(nodo("button", "tres", "3D"), { type: "button", ariaLabel: "Ver en 3D", onclick: () => { tresD = !tresD; boton.textContent = tresD ? "2D" : "3D"; mapa.setLayoutProperty("casas", "visibility", tresD ? "visible" : "none"); mapa.easeTo({ pitch: tresD ? 55 : 0, bearing: 0, duration: 700 }) } })
+      return nodo("div", "maplibregl-ctrl maplibregl-ctrl-group", boton)
+    },
+    onRemove() {},
+  }, "top-right")
+  mapa.on("dragstart", () => { siguiendo = null; pintarGente() })
+  // Fuera de la zona dibujada se usan las calles de OpenStreetMap.
+  mapa.on("moveend", () => {
+    const { lng, lat } = mapa.getCenter(), [[oesteX, sur], [esteX, norte]] = FONDO
+    const afuera = lng < oesteX || lng > esteX || lat < sur || lat > norte || mapa.getZoom() < 11.5
+    mapa.setLayoutProperty("calles", "visibility", afuera ? "visible" : "none")
+  })
+  for (const [texto, clase, punto] of [["Manglar", "", [-84.1757, 9.4432]], ["El Cocal", "pueblo", [-84.1733, 9.4383]], ["Boca Vieja", "pueblo", [-84.1660, 9.4362]], ["Quepos", "pueblo", [-84.1622, 9.4318]], ["Océano Pacífico", "agua", [-84.1755, 9.4358]]])
+    new maplibregl.Marker({ element: nodo("div", `nombre ${clase}`, texto) }).setLngLat(punto).addTo(mapa)
+  marcaSalida = new maplibregl.Marker({ element: nodo("div", "salida", nodo("span", "", "Salida de kayaks")), anchor: "bottom", offset: [0, 9] }).setLngLat(salida).addTo(mapa)
+  mapa.once("load", async () => {
+    try { mapa.getSource("base").setData(await pideBase) } catch { mapa.setLayoutProperty("calles", "visibility", "visible") }
+    mapa.once("idle", () => traer("casas.json", "sha384-Ka2yFxrQhcsT/sp/ww+Tg/6U3Tjzd9kN+DwkxYKgZENaIfx+lfNljxaU0ssuluEw").then((casas) => mapa.getSource("casas").setData(casas)).catch(() => {}))
+  })
+}
+let marcaSalida = null
+
+const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
+const hora12 = (hora) => `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "a. m." : "p. m."}`
+const haceCuanto = (en) => { const s = Math.max(0, Math.round((datos.ahora + Date.now() - cargada - en) / 1000)); return s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.floor(s / 60)} min` : `a las ${new Date(en).toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })}` }
+const estadoDe = ({ lugar, estado }) => !lugar?.fresca ? "vieja" : estado === "tarde" ? "tarde" : "viva"
+
+/** Desliza el alfiler hasta el punto nuevo, en vez de saltar. */
+function deslizar(marca, hasta) {
+  const desde = marca.getLngLat().toArray(), inicio = performance.now()
+  cancelAnimationFrame(marca.paso)
+  const andar = (t) => {
+    const avance = Math.min(1, (t - inicio) / 1500), suave = avance * (2 - avance)
+    marca.setLngLat(desde.map((uno, i) => uno + (hasta[i] - uno) * suave))
+    if (avance < 1) marca.paso = requestAnimationFrame(andar)
+  }
+  if (metros(desde, hasta) > 1) marca.paso = requestAnimationFrame(andar)
+}
+function seguir(persona) {
+  siguiendo = persona.nombre
+  mapa.flyTo({ center: [persona.lugar.lng, persona.lugar.lat], zoom: Math.max(mapa.getZoom(), 16.5), padding: margen(), duration: 900 })
+  pintarGente()
+}
+function pintarGente() {
+  if (!datos) return
+  const { personas, proximo } = datos, visibles = personas.filter(({ lugar }) => lugar)
+  $("titulo").textContent = editando ? "Mueve el mapa hasta dejar la cruz en la salida" : visibles.length ? `${visibles.length === 1 ? "1 persona" : `${visibles.length} personas`} en el mapa` : "Nadie comparte su ubicación ahora"
+  $("detalle").textContent = proximo ? `Próximo kayak: ${new Date(proximo.fecha + "T12:00:00").toLocaleDateString("es-CR", { weekday: "long", day: "numeric", month: "long" })}, ${hora12(proximo.hora)}` : ""
+  $("detalle").hidden = !proximo || editando
+  $("ver-todos").hidden = !visibles.length
+  $("gente").hidden = editando
+  $("gente").replaceChildren(...personas.map((persona) => {
+    const { nombre, lugar, tour, hora } = persona
+    const fila = nodo("button", "persona", nodo("i", "", iniciales(nombre)), nodo("b", "", nombre.trim()), nodo("span", "tenue", ...(tour ? [`${tour}, ${hora12(hora)}`, nodo("br", "")] : []), lugar ? `${lugarDe(lugar)}, ${haceCuanto(lugar.en)}` : "Todavía no comparte su ubicación"))
+    fila.dataset.estado = estadoDe(persona)
+    fila.ariaPressed = String(siguiendo === nombre)
+    if (lugar) fila.onclick = () => seguir(persona)
+    else fila.disabled = true
+    return fila
+  }))
+}
+function pintar() {
+  pintarGente()
+  if (!mapa) return
+  if (datos.salida && !editando && metros(salida, [datos.salida.lng, datos.salida.lat]) > .5) {
+    salida = [datos.salida.lng, datos.salida.lat]
+    armarRecorridos()
+    marcaSalida.setLngLat(salida)
+    mapa.getSource("recorrido")?.setData(lineas())
+  }
+  const vivos = new Map(datos.personas.filter(({ lugar }) => lugar).map((uno) => [uno.nombre, uno]))
+  for (const [nombre, marca] of alfileres) if (!vivos.has(nombre)) { cancelAnimationFrame(marca.paso); marca.remove(); alfileres.delete(nombre) }
+  for (const [nombre, persona] of vivos) {
+    const punto = [persona.lugar.lng, persona.lugar.lat]
+    let marca = alfileres.get(nombre)
+    if (!marca) {
+      const caja = nodo("div", "alfiler", nodo("b", "", iniciales(nombre)), nodo("span", "", nombre.trim()))
+      caja.onclick = () => seguir(datos.personas.find((una) => una.nombre === nombre))
+      marca = new window.maplibregl.Marker({ element: caja, anchor: "top", offset: [0, -24] }).setLngLat(punto).addTo(mapa)
+      alfileres.set(nombre, marca)
+    } else deslizar(marca, punto)
+    marca.getElement().dataset.estado = estadoDe(persona)
+    if (siguiendo === nombre) mapa.easeTo({ center: punto, duration: 1500 })
+  }
+}
+const avisar = (texto) => { $("falla").hidden = !texto; $("falla").textContent = texto ?? "" }
+async function pedir(cuerpo) {
+  const respuesta = await fetch(ruta, cuerpo && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) })
+  const recibido = await respuesta.json()
+  if (!respuesta.ok) throw Object.assign(new Error(recibido.error), { definitivo: respuesta.status === 404 })
+  datos = recibido
+  cargada = Date.now()
+}
+let reloj = 0
+async function actualizar() {
+  clearTimeout(reloj)
+  if (document.hidden) return
+  let espera = 5000
+  try {
+    await pedir()
+    $("arriba").className = ""
+    $("arriba").textContent = "En vivo"
+    pintar()
+  } catch (error) {
+    $("arriba").className = "perdido"
+    $("arriba").textContent = error.definitivo ? "Enlace apagado" : "Sin señal, reintentando"
+    if (error.definitivo) { $("titulo").textContent = error.message; $("normales").hidden = true; return }
+    espera = 8000
+  }
+  reloj = setTimeout(actualizar, espera)
+}
+function editar(si) {
+  editando = si
+  $("cruz").hidden = !si
+  $("normales").hidden = si
+  $("editando").hidden = !si
+  avisar()
+  pintarGente()
+  if (si) {
+    siguiendo = null
+    mapa.setPadding({ top: 0, left: 0, right: 0, bottom: 0 })
+    mapa.easeTo({ center: salida, zoom: 18, pitch: 0, bearing: 0, duration: 800 })
+  } else encuadrar(CAJA)
+}
+$("ver-kayak").onclick = () => { siguiendo = null; pintarGente(); encuadrar(CAJA) }
+$("ver-todos").onclick = () => {
+  siguiendo = null
+  const caja = new window.maplibregl.LngLatBounds()
+  for (const { lugar } of datos.personas) if (lugar) caja.extend([lugar.lng, lugar.lat])
+  encuadrar(caja)
+}
+$("mover").onclick = () => editar(true)
+$("cancelar").onclick = () => editar(false)
+$("guardar").onclick = async () => {
+  const { lng, lat } = mapa.getCenter()
+  try {
+    await pedir({ salida: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) } })
+    editar(false)
+    pintar()
+  } catch (error) { avisar(error.message ?? "No se pudo guardar.") }
+}
+document.addEventListener("visibilitychange", actualizar)
+setInterval(() => { if (!document.hidden && !editando) pintarGente() }, 5000)
+actualizar()
+addEventListener("DOMContentLoaded", () => {
+  try { prepararMapa(); if (datos) pintar() } catch { avisar("Este navegador no pudo abrir el mapa. Ábrelo en Safari o Chrome actualizado.") }
+})
+</script>
+</body>
+</html>

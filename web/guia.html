@@ -71,9 +71,9 @@ const guardado = (clave) => { try { return JSON.parse(localStorage.getItem(clave
 const guardar = (clave, valor) => { try { valor === null ? localStorage.removeItem(clave) : localStorage.setItem(clave, JSON.stringify(valor)) } catch {} }
 const CLAVE = "epic-guia:" + codigo, ENVIAR_CADA = 15000
 
-/** La app se configura con un enlace propio. En el iPhone el intervalo no cuenta y manda por distancia; en Android manda cada 30 segundos en movimiento. */
+/** La app se configura con un enlace propio. En el iPhone el intervalo no cuenta y manda por distancia; en Android manda cada 15 segundos en movimiento. */
 const enIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-const conexion = { url: location.origin + "/api/guia/siempre", id: codigo, accuracy: "high", interval: 30, heartbeat: 900, buffer: true, stop_detection: true, ...(enIphone ? { distance: 20 } : { distance: 0, wakelock: true }) }
+const conexion = { url: location.origin + "/api/guia/siempre", id: codigo, accuracy: "high", interval: 15, heartbeat: 900, buffer: true, stop_detection: true, ...(enIphone ? { distance: 10 } : { distance: 0, wakelock: true }) }
 const PASOS = [
   { titulo: "Instala la app gratis", toca: "Se llama Traccar Client. Cuando termine, vuelve a esta página.", boton: "Instalar la app", href: enIphone ? "https://apps.apple.com/app/traccar-client/id843156974" : "https://play.google.com/store/apps/details?id=org.traccar.client" },
   { titulo: "Conéctala con Epic", toca: "Se abre la app. Toca Aceptar y vuelve a esta página.", boton: "Conectar", href: "org.traccar.client://config?" + new URLSearchParams(conexion) },

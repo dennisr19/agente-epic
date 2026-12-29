@@ -10,7 +10,7 @@ import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
-import { cambiarEquipo, verMapa } from "../mapa.js"
+import { cambiarEquipo, enlaceDelMapa, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
@@ -223,10 +223,17 @@ const rutas = {
     return respuesta
   },
   "POST compra": ({ env, catalogos, usuario, ahora, cuerpo }) => marcarCompra(env, catalogos, cuerpo, usuario, ahora),
-  "GET mapa": async ({ env, usuario, ahora }) => ({ ...(await verMapa(env, ahora)), dueno: esDueno(env, usuario) }),
+  async "GET mapa"({ env, usuario, ahora }) {
+    const dueno = esDueno(env, usuario)
+    return { ...(await verMapa(env, ahora)), dueno, ...(dueno && { enlace: await enlaceDelMapa(env, usuario, ahora) }) }
+  },
+  async "POST enlace_mapa"({ env, usuario, ahora }) {
+    if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia este enlace.")
+    return { enlace: await enlaceDelMapa(env, usuario, ahora, true) }
+  },
   async "POST equipo"({ env, usuario, ahora, cuerpo }) {
     if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia los enlaces.")
-    return { ...(await cambiarEquipo(env, cuerpo, ahora)), dueno: true }
+    return { ...(await cambiarEquipo(env, cuerpo, ahora)), dueno: true, enlace: await enlaceDelMapa(env, usuario, ahora) }
   },
   "GET eliminar": ({ env, catalogos, ahora }) => verEliminar(env, catalogos, ahora),
   async "POST eliminar"({ env, catalogos, usuario, ahora, cuerpo }) {

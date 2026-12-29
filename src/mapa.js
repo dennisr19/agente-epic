@@ -172,6 +172,43 @@ export async function cambiarEquipo(env, { codigo }, ahora) {
   return verMapa(env, ahora)
 }
 
+/** El kayak de mar y el alquiler no van por el manglar. */
+const esKayak = (tour) => /kayak|cocal/.test(simplificar(tour ?? "")) && !/\b(sea|mar|alquiler)\b/.test(simplificar(tour ?? ""))
+
+const guardarAjuste = (env, clave, valor, usuario, ahora) =>
+  env.DB.prepare("INSERT OR REPLACE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES (?, ?, ?, ?)").bind(clave, valor, usuario, ahora).run()
+const ajuste = async (env, clave) => (await env.DB.prepare("SELECT valor FROM agente_ajustes WHERE clave = ?").bind(clave).first())?.valor
+
+/** El enlace del dueño: abre el mapa sin iniciar sesión. Cambiarlo apaga el anterior. */
+export async function enlaceDelMapa(env, usuario, ahora, cambiar = false) {
+  if (cambiar) await guardarAjuste(env, "enlace_mapa", nuevoEnlace(), usuario, ahora)
+  else await env.DB.prepare("INSERT OR IGNORE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('enlace_mapa', ?, ?, ?)").bind(nuevoEnlace(), usuario, ahora).run()
+  return ajuste(env, "enlace_mapa")
+}
+
+/** La próxima salida de kayak confirmada, para saber cuándo habrá alguien en el agua. */
+async function proximoKayak(env, ahora) {
+  const { fecha, hora } = enCostaRica(ahora)
+  const { results } = await env.DB.prepare(
+    `SELECT r.date AS fecha, r.time AS hora, t.name AS tour FROM reservations r JOIN tours t ON t.id = r.tour_id
+     WHERE r.organization_id = ?1 AND r.status = 'confirmed' AND (r.date > ?2 OR (r.date = ?2 AND r.time > ?3)) AND r.date <= ?4 ORDER BY r.date, r.time`,
+  )
+    .bind(env.ORGANIZACION_ID, fecha, hora, sumarDias(fecha, 60))
+    .all()
+  return results.find(({ tour }) => esKayak(tour)) ?? null
+}
+
+/** Lo que ve quien abre el enlace del dueño: solo nombres, tour y lugar. Ni clientes ni teléfonos. */
+async function verEnlaceMapa(env, ahora) {
+  const [{ grupos, equipo }, salida, proximo] = await Promise.all([verMapa(env, ahora), ajuste(env, "salida_kayak"), proximoKayak(env, ahora)])
+  const enCurso = grupos.filter(({ estado }) => !["terminado", "nadie", "sin_hora"].includes(estado))
+  const personas = equipo.map(({ codigo, nombre, tipo, lugar }) => {
+    const grupo = enCurso.find((uno) => uno.personas.some(({ enlace }) => enlace === codigo))
+    return { nombre, tipo, lugar, tour: grupo?.tour ?? null, hora: grupo?.hora ?? null, estado: grupo?.estado ?? null, kayak: esKayak(grupo?.tour) }
+  })
+  return { ahora, personas: personas.filter(({ lugar, kayak }) => lugar || kayak), salida: salida ? JSON.parse(salida) : null, proximo }
+}
+
 const responder = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
 
 /** Lo que ve un guía o un chofer: solo sus salidas. Las de mañana, solo si el dueño ya las autorizó. */
@@ -301,4 +338,17 @@ export async function vigilarMapa(env, ahora) {
       url: "/asistente?mapa", etiqueta: `tarde:${nuevos[0].id}`,
     })
   }
+}
+
+/** La puerta del enlace del dueño. Solo deja ver el mapa y corregir de dónde salen los kayaks. */
+export async function atenderEnlaceMapa(env, peticion, ahora = Date.now()) {
+  const url = new URL(peticion.url)
+  const codigo = await ajuste(env, "enlace_mapa")
+  if (!codigo || url.pathname.split("/").at(-1) !== codigo) return responder({ error: "Este enlace ya no funciona. Copia el nuevo en Epic, en Agente, Mapa." }, 404)
+  if (peticion.method === "GET") return responder(await verEnlaceMapa(env, ahora))
+  if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
+  const { lat, lng } = (await peticion.json().catch(() => ({}))).salida ?? {}
+  if (!(lat > 9.42 && lat < 9.47 && lng > -84.2 && lng < -84.15)) return responder({ error: "Ese punto queda lejos de El Cocal." }, 400)
+  await guardarAjuste(env, "salida_kayak", JSON.stringify({ lat, lng }), "enlace del mapa", ahora)
+  return responder(await verEnlaceMapa(env, ahora))
 }

@@ -4,6 +4,7 @@ import { conAgente } from "./epic.js"
 import css from "texto:../web/panel.css"
 import guia from "texto:../web/guia.html"
 import hotel from "texto:../web/hotel.html"
+import mapa from "texto:../web/mapa.html"
 import javascript from "texto:../web/panel.js"
 
-export default conAgente(epic, { css, javascript, hotel, guia })
+export default conAgente(epic, { css, javascript, hotel, guia, mapa })

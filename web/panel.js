@@ -1233,7 +1233,23 @@
         auto && !siempre && h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, `Hola ${nombre.trim().split(/\s+/)[0]}. Ahora la oficina de Epic quiere ver tu ubicación siempre, también cuando no tienes tour. Si estás de acuerdo, abre tu enlace, toca Conectar y acepta: ${urlGuia(uno.codigo)}`) }, "Pedírselo")))
   }
 
-  function pintarMapa({ grupos, equipo, ahora, dueno }) {
+  /** Solo para el dueño: el mapa en una página propia, que abre sin iniciar sesión. */
+  const directo = h("section", { className: "ea-tarjeta ea-conectados" })
+  function pintarDirecto({ enlace }) {
+    directo.hidden = !enlace
+    if (!enlace || directo.dataset.enlace === enlace) return
+    directo.dataset.enlace = enlace
+    const url = `${location.origin}/mapa/${enlace}`
+    directo.replaceChildren(h("h3", {}, "Mapa del kayak sin iniciar sesión"),
+      h("p", { className: "ea-tenue ea-nadie" }, "Quien tenga este enlace ve dónde van los guías. Si llega a otra persona, cámbialo y el anterior deja de abrir."),
+      h("div", { className: "ea-pie" },
+        h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: url }, "Abrir"),
+        boton("Copiar enlace", (evento) => copiar(url, evento.currentTarget), "ea-chico"),
+        accion("Cambiar enlace", "enlace_mapa", () => (confirm("El enlace actual dejará de abrir. ¿Lo cambio?") ? {} : null), pintarDirecto, "ea-chico")))
+  }
+
+  function pintarMapa({ grupos, equipo, ahora, dueno, enlace }) {
+    pintarDirecto({ enlace })
     const orden = ["tarde", "sin_noticias", "en_camino", "por_salir", "sin_hora", "en_tour", "nadie", "terminado"]
     listaGrupos.replaceChildren(...(grupos.length
       ? [...grupos].sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado)).map((grupo) => filaGrupo(grupo, ahora))
@@ -1258,7 +1274,7 @@
   }
 
   async function abrirMapa() {
-    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, conectados, listaGrupos, cajaEquipo))
+    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, directo, conectados, listaGrupos, cajaEquipo))
     clearInterval(relojMapa)
     const refrescarMapa = async () => {
       if (!vistaMapa.isConnected) return clearInterval(relojMapa)
