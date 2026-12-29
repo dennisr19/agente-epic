@@ -18,7 +18,7 @@ const catalogo = { type: ["string", "null"], enum: ["tour", "guia", "chofer", "h
 export const ESQUEMA = {
   type: "object",
   properties: {
-    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "whatsapp", "cambiar", "responder"] },
+    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "whatsapp", "cambiar", "consultar", "responder"] },
     mensaje: texto,
     filtro,
     catalogo,
@@ -46,28 +46,41 @@ export const ESQUEMA = {
   required: ["intencion"],
 }
 
+export const conDia = (fecha) => `${DIAS[new Date(`${fecha}T12:00:00Z`).getUTCDay()]} ${fecha}`
+
+/**
+ * El calendario va pegado al último mensaje. Al modelo le ponen aparte la fecha del servidor, que desde
+ * las 6 de la tarde en Costa Rica ya es la del día siguiente, y con eso corría "mañana" un día.
+ */
+export function conCalendario(mensajes, ahora) {
+  const { fecha: hoy } = enCostaRica(ahora)
+  const [ayer, este, manana, pasado, ...siguen] = Array.from({ length: 9 }, (_, salto) => conDia(sumarDias(hoy, salto - 1)))
+  const ultimo = mensajes.at(-1)
+  return [...mensajes.slice(0, -1), {
+    ...ultimo,
+    content: `${ultimo.content}\n\n[Calendario de Costa Rica, el único que vale. Hoy: ${este}. Mañana: ${manana}. Pasado mañana: ${pasado}. Ayer: ${ayer}. Próximos: ${siguen.join(", ")}.]`,
+  }]
+}
+
 export function instrucciones(catalogos, ahora) {
   const { fecha: hoy, hora } = enCostaRica(ahora)
-  const dias = Array.from({ length: 9 }, (_, salto) => {
-    const fecha = sumarDias(hoy, salto - 1)
-    return `${DIAS[new Date(`${fecha}T12:00:00Z`).getUTCDay()]} ${fecha}`
-  })
   return `Eres el agente de Epic Adventures, operador de tours en Costa Rica. Conviertes lo que pide el equipo en un JSON que el sistema ejecuta. No respondes con datos: el sistema los busca.
 
-Hoy es ${dias[1]}, son las ${hora}. Días cercanos: ${dias.join(", ")}.
+Hoy es ${conDia(hoy)}, son las ${hora}. El calendario que acompaña al último mensaje dice qué fecha es cada día.
 Tours del catálogo: ${catalogos.tour.filter(({ active }) => active).map(({ name }) => name).join("; ")}.
 
 intencion:
-- buscar_reservas: ver o buscar reservas. Usa filtro.
+- buscar_reservas: solo para ver la lista de reservas que cumplen algo. Usa filtro. Si preguntan qué falta, qué está mal, por qué o qué conviene, es consultar.
 - resumen: ventas, facturación, cantidad de reservas o pasajeros de un período. Usa desde y hasta.
 - ranking: comparar quién o qué vendió o trabajó más. Usa catalogo (agente si preguntan quién vendió), desde y hasta.
 - deuda: cuánto se le debe o cuánto hay que pagarle a un guía, o cuánta comisión se le debe a un agente. Pon en nombre la persona como la escribieron, o null si preguntan por todos. catalogo es "guia" si dicen guía, "agente" si dicen comisión o agente, y null si no lo dicen. desde y hasta solo si dan un período.
 - cierre: cuentas, ganancia o utilidad de una semana o un período. Usa desde y hasta; déjalos null si no dicen cuándo.
 - ver_catalogo: datos de un tour, guía, chofer, hotel o agente. Usa catalogo y nombre (null para la lista).
-- operacion: preparar, armar, repartir o ver la operación de un día, o asignar guías a todas las salidas de un día sin decir quién. Pon la fecha en desde; si no dicen el día, mañana.
+- operacion: preparar, armar, repartir, ver o escribir la operación de un día, o asignar guías a todas las salidas de un día sin decir quién. Pon la fecha en desde; si no dicen el día, mañana. Si ya se la dieron y la piden de otra forma (más corta, por guía, en inglés, solo una parte), es consultar.
 - whatsapp: mandarle, enviarle o pasarle por WhatsApp a quien escribe la operación o el resumen de un día ("mándame", "envíame", "a mi WhatsApp"). Pon la fecha en desde; si no dicen el día, mañana. Si es para los guías, es operacion.
 - cambiar: crear o modificar cualquier dato. Usa cambios.
-- responder: saludos, dudas sobre qué sabes hacer, o cuando falta algo para entender. Escribe mensaje, corto y en español. Nunca digas que hiciste un cambio.
+- consultar: todo lo demás que se responde escribiendo. Preguntas abiertas o que comparan datos, opiniones, ideas, sugerencias, resúmenes, traducciones, redactar un mensaje, dudas sobre qué sabes hacer, quejas sobre tu respuesta anterior o seguir con ella de otra manera. Pon desde y hasta con los días de los que hablan; null si no hay período. Si dudas entre responder y consultar, es consultar. Otro asistente escribe la respuesta: no pongas mensaje.
+- responder: solo para preguntar el dato que falta antes de hacer un cambio. Escribe mensaje, corto y en español. Nunca digas que hiciste un cambio.
 
 cambios[].accion:
 - crear_reserva: campos con los datos dados. Un mensaje pegado de un cliente u hotel que pide un tour también es crear_reserva. No inventes los datos que faltan: déjalos fuera.
@@ -91,11 +104,14 @@ Reglas:
 Devuelve solo el JSON.`
 }
 
+/** Lo que escribió el modelo: cada uno lo devuelve en un lugar distinto. */
+export const textoDe = (respuesta) =>
+  respuesta?.response ??
+  respuesta?.choices?.[0]?.message?.content ??
+  respuesta?.output?.flatMap(({ content }) => content ?? []).findLast(({ type }) => type === "output_text")?.text
+
 function leer(respuesta) {
-  const crudo =
-    respuesta?.response ??
-    respuesta?.choices?.[0]?.message?.content ??
-    respuesta?.output?.flatMap(({ content }) => content ?? []).findLast(({ type }) => type === "output_text")?.text
+  const crudo = textoDe(respuesta)
   if (crudo && typeof crudo === "object") return crudo
   const desde = String(crudo ?? "").indexOf("{")
   const plan = JSON.parse(String(crudo).slice(desde, String(crudo).lastIndexOf("}") + 1))
@@ -103,23 +119,25 @@ function leer(respuesta) {
   return plan
 }
 
-export async function planear(env, catalogos, mensajes, ahora) {
-  const messages = [{ role: "system", content: instrucciones(catalogos, ahora) }, ...mensajes]
+/** Prueba con el modelo principal y, si falla o no se entiende, con el de respaldo. */
+export async function conModelos(env, pedido, entender) {
   let falla
   for (const modelo of env.MODELOS_CHAT ?? MODELOS) {
     try {
-      return leer(
-        await env.AI.run(modelo, {
-          messages,
-          response_format: { type: "json_schema", json_schema: ESQUEMA },
-          max_tokens: 2500,
-          temperature: 0,
-        }),
-      )
+      return entender(await env.AI.run(modelo, pedido))
     } catch (error) {
       falla = error
       console.warn(JSON.stringify({ evento: "chat:modelo", modelo, error: String(error).slice(0, 200) }))
     }
   }
   throw falla
+}
+
+export async function planear(env, catalogos, mensajes, ahora) {
+  return conModelos(env, {
+    messages: [{ role: "system", content: instrucciones(catalogos, ahora) }, ...conCalendario(mensajes, ahora)],
+    response_format: { type: "json_schema", json_schema: ESQUEMA },
+    max_tokens: 2500,
+    temperature: 0,
+  }, leer)
 }

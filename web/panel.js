@@ -51,7 +51,7 @@
   // ---------------------------------------------------------------- Chat
 
   const IDEAS = [
-    ["Consultar", ["¿Qué reservas hay para mañana?", "¿Qué salidas no tienen guía esta semana?"]],
+    ["Preguntar o pedir por escrito", ["Escríbeme la operación de mañana", "¿Qué me falta resolver para mañana?", "Redacta un mensaje para "]],
     ["Cambiar datos", ["Pasa la reserva T… para el viernes a las 7:30", "Agrega un guía nuevo: "]],
     ["Cuentas en dólares", ["¿Cuánto se le debe a cada guía?", "¿Cuánto ganamos la semana pasada?"]],
     ["Reservas nuevas", ["Crea una reserva: ", "Pega aquí el mensaje de un hotel o cliente: "]],
@@ -183,7 +183,7 @@
       h("div", { className: "ea-ideas" },
         IDEAS.map(([titulo, frases]) =>
           h("div", {}, h("h3", {}, titulo),
-            frases.map((frase) => h("button", { type: "button", onclick: () => (frase.startsWith("¿") ? enviar(frase) : preparar(frase)) }, frase.trim()))),
+            frases.map((frase) => h("button", { type: "button", onclick: () => (/[\s…]$|…/.test(frase) ? preparar(frase) : enviar(frase)) }, frase.trim()))),
         ),
       ),
     )
@@ -289,14 +289,16 @@
         h("div", { className: "ea-pie" },
           h("a", { className: "ea-boton ea-fuerte", target: "_blank", rel: "noreferrer", href: `https://wa.me/${respuesta.whatsapp.telefono ?? ""}?text=${encodeURIComponent(respuesta.whatsapp.texto)}` }, "Enviar a mi WhatsApp"),
           boton("Copiar", (evento) => copiar(respuesta.whatsapp.texto, evento.currentTarget)))),
-      respuesta.operacion && h("div", {}, boton("Abrir la operación", () => abrirOperacion(respuesta.operacion), "ea-fuerte")),
+      respuesta.escrito && h("div", { className: "ea-opciones" },
+        respuesta.operacion && boton("Revisar y asignar guías", () => abrirOperacion(respuesta.operacion), "ea-fuerte"),
+        boton("Copiar", (evento) => copiar(respuesta.texto, evento.currentTarget))),
     )
   }
 
   /** Lo que el modelo necesita recordar de cada respuesta, sin mandarle las tablas. */
-  const recordar = ({ texto, aviso, opciones, bloques, propuesta: cambio, operacion }) =>
-    [texto, aviso, opciones?.join(", "), bloques?.map((uno) => uno.texto).join(" "), cambio && `Propuse: ${cambio.operaciones.slice(0, 5).map(({ titulo }) => titulo).join("; ")}`, operacion]
-      .filter(Boolean).join(" ").slice(0, 1200)
+  const recordar = ({ texto, aviso, opciones, bloques, propuesta: cambio }) =>
+    [texto, aviso, opciones?.join(", "), bloques?.map((uno) => uno.texto).join(" "), cambio && `Propuse: ${cambio.operaciones.slice(0, 5).map(({ titulo }) => titulo).join("; ")}`]
+      .filter(Boolean).join(" ").slice(0, 4000)
 
   async function enviar(texto) {
     if (ocupado || !texto.trim()) return
@@ -922,8 +924,42 @@
   const alfileres = new Map()
   const abiertosMapa = new Set()
   let mapa = null
-  let encuadrado = false
   let relojMapa = 0
+
+  /** Senderos del Parque Nacional Manuel Antonio, de OpenStreetMap (licencia ODbL): puntos seguidos, en cienmilésimas de grado desde 9,37 y -84,16. */
+  const SENDEROS = {
+    "": ["1180,1818 5,-24 13,-26 17,-28", "961,1364 29,24 29,-3 72,48 29,3", "1224,1746 41,35 19,22 14,17 42,3 48,2 26,-47 47,-75 47,1 57,7 48,-40 8,-13 60,-74 52,-15 137,11 81,15 24,-14 34,-49 34,-18 53,-26 20,-32", "1181,1707 12,15 4,6 12,9 6,3 9,6", "1649,1345 1,9 1,4 10,53 -1,31 0,5 -1,6 -2,33 0,6 0,4 0,8 2,24 0,22 9,9 2,2 2,-1 14,-5 18,-4 40,-3 4,-1 2,0 10,-2 29,4 11,3 14,0 6,2 4,1 26,6 10,0 19,1 4,-1 4,-1 6,-1 22,0 12,1 1,0 2,3 21,32", "1928,1560 3,-1 3,-1 40,-3 2,-3 1,-1 2,-2 10,-13 14,-20 6,-5 0,0 3,-1 13,-3 7,-2 4,-1 1,-1 17,-11 5,-4 27,-9", "1143,1409 -22,12 -1,15", "983,1316 -16,8 -4,17 1,18 -3,5", "1224,1746 7,19 5,18 0,13 -3,12 -38,7 -15,3 -10,12 -10,12 -8,15"],
+    Catarata: ["1951,1595 5,29 7,13 9,11 9,9 -8,31 -9,14 -2,13 -2,15", "1989,1817 9,16", "2195,1833 1,-1", "1963,1786 11,4", "1960,1730 -1,6", "1986,1808 3,9", "1974,1790 12,18", "1959,1736 2,19", "2236,1822 2,-1", "2238,1821 5,-1", "1961,1755 -3,16", "1998,1833 8,6", "1958,1771 1,11 4,4", "2196,1832 25,-9 15,-1", "2097,1890 4,-5", "2122,1846 2,0", "2119,1849 3,-3", "2185,1845 10,-12", "2101,1885 6,-14", "2031,1841 12,2", "2090,1889 7,1", "2077,1877 13,12", "2107,1871 2,-4", "2043,1843 14,22", "2109,1867 7,-14 3,-4", "2057,1865 8,8 12,4", "2161,1855 12,3 12,-13", "2006,1839 9,3 6,0 10,-1", "2124,1846 13,7 12,7 3,-1 9,-4"],
+    Congos: ["1152,1991 -8,-6", "1144,1985 -17,-1 -9,4 -8,-7 -9,2 -8,0 -12,4 -26,19", "1257,2025 -17,-5", "1174,2013 -12,-7 -7,-6 -3,-9", "1240,2020 -28,-6 -11,2 -15,4 -5,-3"],
+    Miradores: ["1152,1857 3,16 5,28 6,20 9,18 8,21 7,13 26,7 14,11 16,17 11,17 9,14 15,15 11,12 11,19", "1426,2143 4,2 20,17 -6,32 5,13 10,16 10,15 10,8 8,12 9,10 5,14 1,12 4,27 9,12 12,21", "1344,2127 6,-1", "1303,2085 14,12 11,13 5,10 11,7", "1350,2126 26,-6 8,-2 9,8 22,10 11,7"],
+    "El Perezoso": ["1621,1658 -14,-1 -33,23 -23,15 -51,-3 -51,4", "1309,1801 -15,-12", "1449,1696 -19,19 -26,56", "1294,1789 -37,-34 -33,-9", "1404,1771 -37,33 -58,-3", "1621,1658 -2,-14 8,-16 5,-26 14,-8 23,-32 1,-1"],
+    "Espadilla Sur": ["1715,1291 -35,34 -31,20 -28,29 -27,5 -34,26 -65,9 -59,8 -58,7 -42,4 -57,-1 -45,-3 -41,-12 -29,-9 -21,1 -45,-30 -22,-18 -25,-25 -18,-20 -14,-7 -14,1 -13,5 -9,1"],
+    "Playa Gemelas": ["996,2033 7,8 3,5 1,9 1,8 13,-1 14,-4", "1052,2008 1,-10 0,-16 2,-18 2,-10 0,-16 4,-18 8,-18 9,-9 10,-12 14,-5 14,-4 7,-7 15,-4 14,-4", "1048,2055 8,-13", "1045,2056 3,-1", "1035,2058 10,-2", "1056,2042 -4,-34"],
+    "Playa Manuel Antonio": ["1120,1436 20,14 21,24 21,44 7,27 20,41", "961,1364 14,1 16,4", "1209,1586 4,47 4,57 2,30 5,26"],
+    "Puerto Escondido": ["1008,2063 -11,7 -8,5 -4,8 -1,21 7,19 -4,31 -8,34 -10,31 20,23 0,29 1,30 14,13 12,23"],
+    "Punta Catedral": ["983,1316 -5,-9 2,-11 -10,-10 -8,-10 1,-15 -15,-11 -12,-1 -7,-7 -8,7 -10,-8 -8,-7 -10,-2 -12,0 -4,-17 -21,-15 -7,5 -8,1 -6,-5 -12,-5 -4,-15 -9,7 -16,3 -3,-5 -7,-2 -10,0 -1,7 -6,2 -7,0 -8,9 -9,7 -6,3 1,10 -3,10 -3,12 -2,39 -5,21 -5,20 2,15 1,14 -10,10 7,4 4,7 8,7 8,5 9,0 10,7 14,10 -1,5 9,6 1,7 6,6 3,8 5,5 5,8 9,3 7,-1 7,6 9,1 5,4 7,1 5,5 6,-8 2,-8 10,-11 7,-4 8,-1 5,4 7,-7 9,-16 -1,-20 3,-6 2,-8 -1,-9 7,-4 2,-7 25,-14 20,16"],
+  }
+  const senderos = Object.entries(SENDEROS).map(([nombre, tramos]) => ({
+    nombre,
+    tramos: tramos.map((tramo) => {
+      let [y, x] = [0, 0]
+      return tramo.split(" ").map((paso) => { const [dy, dx] = paso.split(",").map(Number); y += dy; x += dx; return [9.37 + y / 1e5, -84.16 + x / 1e5] })
+    }),
+  }))
+  const PARQUE = [[9.3764, -84.1502], [9.3917, -84.1366]]
+  /** Metros de un punto al tramo más cercano. A esta escala el terreno se trata como plano. */
+  const lejosDe = ({ lat, lng }, tramo) => Math.min(...tramo.slice(1).map((hasta, i) => {
+    const [ay, ax, by, bx] = [tramo[i][0] - lat, tramo[i][1] - lng, hasta[0] - lat, hasta[1] - lng].map((grados, n) => grados * (n % 2 ? 109800 : 110600))
+    const largo = (bx - ax) ** 2 + (by - ay) ** 2
+    const t = largo ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / largo)) : 0
+    return Math.hypot(ax + t * (bx - ax), ay + t * (by - ay))
+  }))
+  const lugarEnParque = (lugar) => {
+    const [[sur, oeste], [norte, este]] = PARQUE
+    if (lugar.lat < sur || lugar.lat > norte || lugar.lng < oeste || lugar.lng > este) return ""
+    const [cerca] = senderos.map(({ nombre, tramos }) => ({ nombre, metros: Math.min(...tramos.map((tramo) => lejosDe(lugar, tramo))) })).sort((a, b) => a.metros - b.metros)
+    return cerca.nombre && cerca.metros < 40 ? `En el parque, sendero ${cerca.nombre}` : "En el parque"
+  }
 
   /** La librería del mapa se descarga la primera vez que se abre la pestaña, y solo si es exactamente la esperada. */
   const cargarLeaflet = () => window.L ? Promise.resolve() : new Promise((listo, falla) => {
@@ -935,11 +971,19 @@
     if (mapa) return
     await cargarLeaflet()
     const L = window.L
-    mapa = L.map(lienzo, { zoomControl: false }).setView([9.41, -84.15], 12)
+    mapa = L.map(lienzo, { zoomControl: false }).fitBounds(PARQUE)
     mapa.attributionControl.setPrefix(false)
     L.control.zoom({ position: "topright", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(mapa)
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa)
-    mapa.on("dragstart", () => { encuadrado = true })
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, detectRetina: true, referrerPolicy: "strict-origin-when-cross-origin", attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapa)
+    for (const { nombre, tramos } of senderos) {
+      L.polyline(tramos, { color: "#fff", weight: 8, interactive: false }).addTo(mapa)
+      L.polyline(tramos, { color: "#a83a0b", weight: 4, interactive: false }).addTo(mapa)
+      const largo = [...tramos].sort((a, b) => b.length - a.length)[0]
+      if (nombre) L.tooltip({ permanent: true, direction: "center", className: "ea-sendero" }).setLatLng(largo[largo.length >> 1]).setContent(nombre).addTo(mapa)
+    }
+    const acercado = () => { lienzo.dataset.lejos = mapa.getZoom() < 15 ? "si" : "" }
+    mapa.on("zoomend", acercado)
+    acercado()
     new ResizeObserver(() => mapa.invalidateSize()).observe(lienzo)
   }
 
@@ -947,26 +991,28 @@
   const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
   const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
-  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo una sola vez y sigue los 3 pasos para activar tu ubicación. Después llega sola cuando tengas tour: ${urlGuia(codigo)}`
+  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo una sola vez y sigue los pasos para que la oficina vea tu ubicación. Se ve siempre, también cuando no tienes tour, y la apagas cuando quieras en la app: ${urlGuia(codigo)}`
 
-  function ponerAlfileres(grupos, ahora) {
+  const verEnMapa = ({ lat, lng }) => { mapa?.setView([lat, lng], 17); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+  function ponerAlfileres(grupos, equipo, ahora) {
     if (!mapa) return
     const L = window.L
-    const vivos = new Map(grupos.flatMap((grupo) => grupo.personas.filter(({ lugar }) => lugar).map((persona) => [persona.enlace, { ...persona, grupo }])))
+    const vivos = new Map(equipo.filter(({ lugar }) => lugar).map((uno) => [uno.codigo, uno]))
     for (const [codigo, alfiler] of alfileres) if (!vivos.has(codigo)) { alfiler.remove(); alfileres.delete(codigo) }
-    for (const [codigo, { nombre, lugar, grupo }] of vivos) {
-      const alfiler = alfileres.get(codigo) ?? L.marker([lugar.lat, lugar.lng], { icon: L.divIcon({ className: "ea-alfiler", html: "" }), title: nombre, alt: nombre }).bindPopup("").addTo(mapa)
+    for (const [codigo, { nombre, lugar }] of vivos) {
+      const grupo = grupos.find(({ personas }) => personas.some((una) => una.enlace === codigo && una.lugar))
+      const alfiler = alfileres.get(codigo) ?? L.marker([lugar.lat, lugar.lng], { icon: L.divIcon({ className: "ea-alfiler", html: "" }), title: nombre, alt: nombre })
+        .bindPopup("").bindTooltip(nombre.trim(), { permanent: true, direction: "bottom", offset: [0, 20], className: "ea-nombre" }).addTo(mapa)
       alfileres.set(codigo, alfiler)
       const caja = alfiler.getElement()
       caja.textContent = iniciales(nombre)
-      caja.dataset.estado = lugar.fresca ? grupo.estado : "vieja"
+      caja.dataset.estado = lugar.fresca ? grupo?.estado ?? "" : "vieja"
       caja.classList.add("ea-anda")
       alfiler.setLatLng([lugar.lat, lugar.lng])
-      alfiler.setPopupContent(h("div", {}, h("strong", {}, nombre), h("br"), `${grupo.tour}, ${grupo.hora}`, h("br"), haceCuanto(lugar.en, ahora)))
+      const detalles = [grupo ? `${grupo.tour}, ${grupo.hora}` : "Sin tour ahora", lugarEnParque(lugar), haceCuanto(lugar.en, ahora)].filter(Boolean)
+      alfiler.setPopupContent(h("div", {}, h("strong", {}, nombre), detalles.map((detalle) => h("div", {}, detalle))))
       setTimeout(() => caja.classList.remove("ea-anda"), 1300)
     }
-    // Encuadra a todos hasta que la persona mueva el mapa.
-    if (vivos.size && !encuadrado) mapa.fitBounds([...vivos.values()].map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 14 })
   }
 
   function filaGrupo(grupo, ahora) {
@@ -984,7 +1030,7 @@
         h("span", {}, h("strong", {}, `${una.cliente}, ${una.personas} pax`), h("span", { className: "ea-tenue" }, [una.hora, una.hotel ?? una.recogida, una.habitacion && `habitación ${una.habitacion}`].filter(Boolean).join(", "))),
         h("span", { className: una.estado === "no_llego" ? "ea-falla" : una.estado ? "ea-si" : "ea-tenue" }, una.estado ? `${una.estado === "subio" ? "Subió" : "No llegó"}, ${horaDe(una.marcada)}` : "Falta"))),
       h("div", { className: "ea-pie" },
-        lugar && boton("Ver en el mapa", () => { encuadrado = true; mapa?.setView([lugar.lat, lugar.lng], 16); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico"),
+        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
         !lugar && personas.filter(({ enlace }) => enlace).map((persona) => h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(persona.telefono, paraGuia({ ...persona, codigo: persona.enlace })) }, `Pedirle a ${persona.nombre.trim().split(/\s+/)[0]}`))))
   }
 
@@ -992,8 +1038,21 @@
   const filasEquipo = h("div", {})
   const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
   const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
-    h("p", { className: "ea-tenue" }, "Envíaselo una vez. El guía da el permiso en su teléfono y desde ese día su ubicación llega sola en las horas de sus tours. El mapa lo ven solo quienes entran a Epic con su usuario."),
+    h("p", { className: "ea-tenue" }, "Envíaselo una vez. La persona da el permiso en su teléfono y desde ese día la ves siempre, también sin tour. Su página se lo explica y puede apagarla en la app. El mapa lo ven solo quienes entran a Epic con su usuario."),
     h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
+
+  /** Quién ya dio el permiso, dónde está y cuándo dio señal. */
+  const conectados = h("section", { className: "ea-tarjeta ea-conectados" })
+  function filaConectado(uno, ahora) {
+    const { nombre, tipo, lugar, siempre, auto } = uno
+    const donde = lugar && lugarEnParque(lugar)
+    return h("div", { className: "ea-linea" },
+      h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`),
+        !siempre && h("p", { className: "ea-aviso-fila" }, "Se conectó cuando la ubicación se veía solo en horas de tour. Falta que abra su enlace y toque Conectar para verla siempre.")),
+      h("span", { className: "ea-opciones" },
+        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
+        !siempre && h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, `Hola ${nombre.trim().split(/\s+/)[0]}. Ahora la oficina de Epic quiere ver tu ubicación siempre, también cuando no tienes tour. Si estás de acuerdo, abre tu enlace, toca Conectar y acepta: ${urlGuia(uno.codigo)}`) }, "Pedírselo")))
+  }
 
   function pintarMapa({ grupos, equipo, ahora, dueno }) {
     const orden = ["tarde", "sin_noticias", "en_camino", "por_salir", "sin_hora", "en_tour", "nadie", "terminado"]
@@ -1007,13 +1066,20 @@
         boton("Copiar", (evento) => copiar(urlGuia(uno.codigo), evento.currentTarget), "ea-chico"),
         dueno && accion("Cambiar enlace", "equipo", () => (confirm(`El enlace actual de ${uno.nombre} dejará de funcionar. ¿Lo cambio?`) ? { codigo: uno.codigo } : null), pintarMapa, "ea-chico")))))
     filtrarEquipo()
-    ponerAlfileres(grupos, ahora)
+    const activos = equipo.filter(({ auto }) => auto).sort((a, b) => b.auto - a.auto)
+    const visibles = equipo.filter(({ lugar }) => lugar)
+    conectados.replaceChildren(
+      h("h3", {}, `Conectados: ${activos.length} de ${equipo.length}`),
+      h("div", { className: "ea-pie" },
+        boton("Ver el parque", () => { mapa?.fitBounds(PARQUE); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico"),
+        visibles.length > 0 && boton("Ver a todos", () => { mapa?.fitBounds(visibles.map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 17 }); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico")),
+      ...(activos.length ? activos.map((uno) => filaConectado(uno, ahora)) : [h("p", { className: "ea-tenue ea-nadie" }, "Todavía nadie ha dado el permiso. Envía el enlace desde la lista de abajo.")]))
+    ponerAlfileres(grupos, equipo, ahora)
   }
 
   async function abrirMapa() {
-    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, listaGrupos, cajaEquipo))
+    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, conectados, listaGrupos, cajaEquipo))
     clearInterval(relojMapa)
-    encuadrado = false
     const refrescarMapa = async () => {
       if (!vistaMapa.isConnected) return clearInterval(relojMapa)
       // Con un menú abierto o escribiendo, la lista espera para no moverse bajo el dedo.

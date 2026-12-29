@@ -73,6 +73,33 @@ test("la ubicación se guarda solo en horas de tour, se ve en el grupo y se borr
   assert.ok((await guia("César Solano", "07:21", { lugar: { lat: "9", lng: 1 } })).aviso)
 })
 
+test("quien aceptó que se vea siempre sale en el mapa sin tour y a cualquier hora", async () => {
+  const { base, env, codigo, guia, mapa } = await calle()
+  const app = (nombre, puerta, hora) => atenderGuia(env, new Request(`${ORIGEN}/api/guia/${puerta}`, { method: "POST", body: new URLSearchParams({ id: codigo(nombre), lat: "9.38", lon: "-84.14", timestamp: String(A_LAS(hora) / 1000) }) }), A_LAS(hora))
+  const de = async (nombre, hora) => (await mapa(hora)).equipo.find((uno) => uno.nombre === nombre)
+  await app("Jorge Vega", "ubicacion", "03:00")
+  assert.deepEqual([(await de("Jorge Vega", "03:01")).lugar, (await guia("Jorge Vega", "03:01")).siempre], [null, false])
+  await app("Jorge Vega", "siempre", "03:02")
+  const jorge = await de("Jorge Vega", "03:10")
+  assert.deepEqual([jorge.lugar.lat, jorge.lugar.fresca, jorge.siempre, (await guia("Jorge Vega", "03:10")).siempre], [9.38, true, true, true])
+  // El resto de la noche conserva su último punto, ya marcado como viejo. La limpieza no lo borra.
+  await vigilarMapa(env, A_LAS("23:00"))
+  assert.equal((await de("Jorge Vega", "23:00")).lugar.fresca, false)
+  assert.equal((await mapa("03:10")).grupos.every(({ personas }) => personas.every(({ lugar }) => !lugar)), true)
+  base.exec("DELETE FROM agente_posiciones")
+})
+
+test("quien es guía y chofer es una sola persona con cualquiera de sus enlaces", async () => {
+  const { base, env, mapa, equipo } = await calle()
+  base.exec(`INSERT INTO drivers (id, organization_id, name) VALUES ('d3','o','JORGE VEGA'), ('d4','o','Ellos Llegan Solos')`)
+  assert.equal((await mapa("06:00")).equipo.length, equipo.length)
+  const { codigo } = base.prepare("SELECT codigo FROM agente_equipo WHERE persona_id = 'd3'").get()
+  await atenderGuia(env, new Request(`${ORIGEN}/api/guia/ubicacion`, { method: "POST", body: new URLSearchParams({ id: codigo, lat: "9.4", lon: "-84.1", timestamp: String(A_LAS("12:30") / 1000) }) }), A_LAS("12:30"))
+  assert.equal((await mapa("12:31")).grupos[1].personas[0].lugar.lat, 9.4)
+  await cambiarEquipo(env, { codigo }, A_LAS("12:32"))
+  assert.equal(base.prepare("SELECT count(*) AS n FROM agente_equipo WHERE auto_en IS NOT NULL").get().n, 0)
+})
+
 test("con el permiso único la app manda la ubicación sola, y fuera de los tours se descarta", async () => {
   const { base, env, codigo, guia, mapa } = await calle()
   const app = async (hora, datos, dada = hora) => {

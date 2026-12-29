@@ -135,6 +135,8 @@ const hacer = {
     const util = filtroUtil(filtro)
     if (!Object.keys(util).length) throw new Aviso("¿Qué reserva quieres cambiar? Dime el código, el cliente o la fecha.")
     if (!camposUtiles(campos).length) throw new Aviso("¿Qué quieres cambiar de esa reserva?")
+    // Un cambio con una sola fecha es de ese día, nunca de ahí en adelante.
+    if (util.desde) util.hasta ??= util.desde
     let filas = await buscarReservas(env, catalogos, util)
     const { fecha: hoy } = enCostaRica(ahora)
     // Por nombre y sin fecha, se habla de la próxima salida y no de una vieja.

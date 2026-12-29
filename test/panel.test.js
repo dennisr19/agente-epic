@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { conCalendario } from "../src/panel/plan.js"
 import { beforeEach, test } from "node:test"
 import { atender, ejecutar } from "../src/panel/api.js"
 import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
@@ -59,6 +60,10 @@ test("no pisa lo que otra persona cambió mientras tanto ni acepta la aprobació
   base.exec("UPDATE reservations SET people = 6 WHERE id = 'f1'")
   await assert.rejects(aprobar(env, { id: propuesta.id }, YO, AHORA), /Alguien cambió/)
   assert.equal(una("f1").people, 6)
+})
+
+test("un cambio con una sola fecha no toca los días siguientes", async () => {
+  await assert.rejects(cambiar("cambiar_reservas", { filtro: { desde: "2027-01-11" }, campos: campos({ chofer: "ana" }) }), /No encontré/)
 })
 
 test("se puede aprobar solo una parte", async () => {
@@ -173,6 +178,37 @@ test("el chat oculta tarjetas al modelo y ejecuta su plan", async () => {
   assert.equal((await respuesta.json()).tabla.filas[0][3], "Laura Soto")
 })
 
+test("escribe la operación en el chat y responde preguntas abiertas con los datos de Epic", async () => {
+  const pedidos = []
+  let plan = "esto no es un plan"
+  const viejo = env.AI
+  env.AI = { run: async (_modelo, { messages, response_format }) => (pedidos.push(messages), { response: response_format ? plan : "**Falta** un guía." }) }
+  const epic = { fetch: async () => Response.json({ user: { email: YO, organizationId: "o" } }) }
+  const decir = async (texto) => (await atender(epic, env, new Request("https://epic.test/api/agente/chat", {
+    method: "POST", headers: { "Content-Type": "application/json", origin: "https://epic.test" }, body: JSON.stringify({ mensajes: [{ rol: "usuario", texto }] }),
+  }), {}, {})).json()
+  // Aunque el plan no se entienda, contesta.
+  assert.deepEqual(await decir("¿qué ves?"), { texto: "Falta un guía.", escrito: true })
+  plan = '{"intencion":"consultar","desde":"2027-01-12"}'
+  await decir("dame ideas para ese día")
+  const datos = pedidos.at(-1)[0].content
+  assert.match(datos, /2027-01-12 a 2027-01-12/)
+  assert.match(datos, /2027-01-12 \| .*Manuel Antonio/)
+  assert.doesNotMatch(datos, /88887777/)
+  plan = '{"intencion":"operacion","desde":"2027-01-12"}'
+  const { texto, operacion } = await decir("escríbeme la operación")
+  assert.match(texto, /^Operación del 12\/01\/2027\n[\s\S]*Manuel Antonio/)
+  assert.equal(operacion, "2027-01-12")
+  env.AI = viejo
+})
+
+test("el calendario del chat es el de Costa Rica aunque en el servidor ya sea otro día", () => {
+  const [antes, ultimo] = conCalendario([{ role: "user", content: "hola" }, { role: "user", content: "operación de mañana" }], Date.parse("2027-01-11T18:20:00-06:00"))
+  assert.equal(antes.content, "hola")
+  assert.match(ultimo.content, /^operación de mañana\n/)
+  assert.match(ultimo.content, /Hoy: lunes 2027-01-11\. Mañana: martes 2027-01-12\. Pasado mañana: miércoles 2027-01-13\. Ayer: domingo 2027-01-10\. Próximos: jueves 2027-01-14, viernes 2027-01-15/)
+})
+
 test("si varias reservas tienen el mismo nombre, hay que marcar cuál", async () => {
   reserva("f4", "T12", "2027-01-20", "07:30", "Juan Pérez", 2)
   const { propuesta } = await cambiar("cambiar_reservas", { filtro: { cliente: "juan" }, campos: campos({ estado: "cancelled" }) })
@@ -285,11 +321,26 @@ test("prepara el resumen de un día para el WhatsApp de quien lo pide", async ()
   }
   env.CORREO_DUENO = YO
   base.exec("UPDATE guides SET phone = '8888 1234' WHERE id = 'g2'")
-  const { whatsapp } = await pregunta("quiero enviarme un resumen al whatssap de la operación de mañana", "operacion")
+  const { whatsapp } = await pregunta("quiero enviarme un resumen al whatssap de la operación del martes", "operacion")
   assert.equal(whatsapp.telefono, "50688881234")
   assert.match(whatsapp.texto, /^\*Operación del 12\/01\/2027\*\n3 reservas, 7 pax\n\n\*07:30 /)
   assert.match(whatsapp.texto, /Juan Pérez, 2 pax, .*SIN GUÍA|Juan Pérez, 2 pax, SIN GUÍA/)
   assert.equal((await pregunta("mándame la operación al whatsapp", "whatsapp", "otra@epic.test")).whatsapp.telefono, null)
   assert.equal((await pregunta("manda la operación a los guías por whatsapp", "whatsapp")).operacion, "2027-01-12")
   assert.match((await pregunta("mándame la operación al wasap", "whatsapp", YO, "2027-01-20")).texto, /No hay salidas confirmadas el 20\/01\/2027/)
+})
+
+test("lo que se pide de otra forma o para otra persona lo escribe el modelo", async () => {
+  const pedir = async (textos, intencion) => {
+    let vuelta = 0
+    env.AI = { run: async () => ({ response: vuelta++ ? "Texto escrito" : { intencion, desde: "2027-01-12" } }) }
+    const mensajes = textos.map((texto, puesto) => ({ rol: puesto % 2 ? "agente" : "yo", texto }))
+    const epic = { fetch: async () => Response.json({ user: { email: YO, name: "Jorge Dueño", organizationId: env.ORGANIZACION_ID } }) }
+    const peticion = new Request("https://epic.test/api/agente/chat", { method: "POST", headers: { origin: "https://epic.test", "Content-Type": "application/json" }, body: JSON.stringify({ mensajes }) })
+    return (await (await atender(epic, env, peticion, {}, {})).json()).texto
+  }
+  assert.equal(await pedir(["operación del martes en inglés"], "operacion"), "Texto escrito")
+  assert.equal(await pedir(["la operación", "Operación del 12/01/2027", "ahora solo los de Ana"], "operacion"), "Texto escrito")
+  assert.equal(await pedir(["escríbele un mensaje a Jorge con lo que tiene"], "whatsapp"), "Texto escrito")
+  assert.match(await pedir(["escríbeme la operación"], "operacion"), /^Operación del 12\/01\/2027/)
 })

@@ -7,7 +7,7 @@ import { enCostaRica, momentoSalida, sumarDias } from "./tiempo.js"
 
 const MINUTO = 60_000
 const HORA = 60 * MINUTO
-/** Antes de la primera recogida y después de la última: fuera de eso, la ubicación de nadie se guarda ni se muestra. */
+/** Antes de la primera recogida y después de la última. Fuera de eso solo se guarda la ubicación de quien aceptó que se vea siempre. */
 const ANTES = 90 * MINUTO
 const DESPUES = 6 * HORA
 const TARDE = 10 * MINUTO
@@ -15,10 +15,17 @@ const TARDE = 10 * MINUTO
 const FRESCA = 5 * MINUTO
 /** La app no repite la ubicación mientras el teléfono está quieto: da señal cada 15 minutos. */
 const FRESCA_AUTO = 20 * MINUTO
+/** Columna `auto`: 0 desde la página, 1 de la app solo en horas de tour, 2 de la app siempre. */
+const SIEMPRE = 2
+/** Un teléfono apagado o sin señal conserva su último punto este tiempo. */
+const GUARDA = 3 * 24 * HORA
 /** Las recogidas de un mismo tour y guía con poca diferencia son un solo grupo. */
 const MISMO_GRUPO = 45 * MINUTO
 
-const clave = ({ tipo, id }) => `${tipo}:${id}`
+/** En Epic varios están dos veces, como guía y como chofer. Es la misma persona con un solo teléfono: se reconoce por el nombre. */
+const clave = ({ nombre }) => simplificar(nombre)
+/** Notas que Epic tiene en la lista de choferes y no son personas. */
+const NO_ES_PERSONA = /^(pendiente|ellos|transporte propio)\b/
 const primerNombre = (nombre) => nombre.trim().split(/\s+/)[0]
 
 function personasDe(fila) {
@@ -51,18 +58,45 @@ export function agrupar(filas) {
 
 const dentro = ({ primera, ultima }, ahora) => Boolean(primera) && ahora >= primera - ANTES && ahora <= ultima + DESPUES
 
+/** Los guías y choferes activos, cada persona una vez con todos sus enlaces. El primero es el que se le envía. */
+async function leerEquipo(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT e.codigo, e.tipo, e.auto_en, e.usado_en, coalesce(g.name, d.name) AS nombre, coalesce(g.phone, d.phone) AS telefono FROM agente_equipo e
+     LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
+     LEFT JOIN drivers d ON e.tipo = 'chofer' AND d.id = e.persona_id AND d.active = 1 AND d.organization_id = ?1
+     WHERE nombre IS NOT NULL ORDER BY nombre COLLATE NOCASE, e.auto_en DESC, e.tipo DESC`,
+  )
+    .bind(env.ORGANIZACION_ID)
+    .all()
+  const equipo = new Map()
+  for (const { codigo, ...uno } of results) {
+    const persona = equipo.get(clave(uno))
+    if (!persona) equipo.set(clave(uno), { ...uno, codigo, codigos: [codigo] })
+    else {
+      persona.codigos.push(codigo)
+      persona.telefono ||= uno.telefono
+      persona.usado_en = Math.max(persona.usado_en, uno.usado_en) || null
+    }
+  }
+  return [...equipo.values()].filter((persona) => !NO_ES_PERSONA.test(clave(persona)))
+}
+
 /** Lo que pasa hoy en la calle: cada grupo con sus recogidas y con la última posición de quien lo lleva. */
 async function enLaCalle(env, ahora) {
   const { fecha: hoy } = enCostaRica(ahora)
   const [filas, equipo, posiciones, recogidas, pedidos] = await Promise.all([
     salidas(env, hoy),
-    env.DB.prepare("SELECT * FROM agente_equipo").all(),
-    env.DB.prepare("SELECT * FROM agente_posiciones WHERE en > ?").bind(ahora - DESPUES).all(),
+    leerEquipo(env),
+    env.DB.prepare("SELECT * FROM agente_posiciones WHERE en > ?").bind(ahora - GUARDA).all(),
     env.DB.prepare("SELECT c.* FROM agente_recogidas c JOIN reservations r ON r.id = c.reserva_id WHERE r.date = ?").bind(hoy).all(),
     env.DB.prepare("SELECT p.reserva_id, p.habitacion FROM agente_pedidos p JOIN reservations r ON r.id = p.reserva_id WHERE r.date = ?").bind(hoy).all(),
   ])
-  const enlaces = new Map(equipo.results.map((uno) => [clave({ tipo: uno.tipo, id: uno.persona_id }), uno]))
-  const lugares = new Map(posiciones.results.map((uno) => [uno.codigo, uno]))
+  for (const uno of equipo) {
+    const lugar = posiciones.results.filter(({ codigo }) => uno.codigos.includes(codigo)).sort((a, b) => b.en - a.en)[0]
+    uno.siempre = lugar?.auto === SIEMPRE
+    uno.lugar = lugar ? { lat: lugar.lat, lng: lugar.lng, precision: lugar.precision_m, en: lugar.en, fresca: lugar.en > ahora - (lugar.auto ? FRESCA_AUTO : FRESCA) } : null
+  }
+  const enlaces = new Map(equipo.map((uno) => [clave(uno), uno]))
   const marcas = new Map(recogidas.results.map((uno) => [uno.reserva_id, uno]))
   const habitaciones = new Map(pedidos.results.map((uno) => [uno.reserva_id, uno.habitacion]))
   const grupos = agrupar(filas).map(({ filas: suyas, ...grupo }) => {
@@ -74,15 +108,11 @@ async function enLaCalle(env, ahora) {
     const activo = dentro(grupo, ahora)
     const personas = grupo.personas.map((persona) => {
       const enlace = enlaces.get(clave(persona))
-      const lugar = activo && enlace ? lugares.get(enlace.codigo) : null
-      return {
-        ...persona, enlace: enlace?.codigo ?? null, usa: Boolean(enlace?.usado_en > ahora - 3 * 24 * HORA),
-        lugar: lugar ? { lat: lugar.lat, lng: lugar.lng, precision: lugar.precision_m, en: lugar.en, fresca: lugar.en > ahora - (lugar.auto ? FRESCA_AUTO : FRESCA) } : null,
-      }
+      return { ...persona, enlace: enlace?.codigo ?? null, usa: Boolean(enlace?.usado_en > ahora - GUARDA), lugar: (activo && enlace?.lugar) || null }
     })
     return { ...grupo, reservas, personas, estado: comoVaElGrupo(grupo, reservas, personas, ahora) }
   })
-  return { hoy, grupos, enlaces }
+  return { hoy, grupos, equipo }
 }
 
 const vaTarde = ({ hora, estado }, grupo, ahora) => {
@@ -118,32 +148,27 @@ export async function asegurarEquipo(env, ahora) {
 /** Para el panel: los grupos de hoy en el mapa, y el enlace de cada guía y chofer. */
 export async function verMapa(env, ahora) {
   await asegurarEquipo(env, ahora)
-  const { hoy, grupos } = await enLaCalle(env, ahora)
-  const { results: equipo } = await env.DB.prepare(
-    `SELECT e.codigo, e.tipo, e.auto_en, coalesce(g.name, d.name) AS nombre, coalesce(g.phone, d.phone) AS telefono FROM agente_equipo e
-     LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
-     LEFT JOIN drivers d ON e.tipo = 'chofer' AND d.id = e.persona_id AND d.active = 1 AND d.organization_id = ?1
-     WHERE nombre IS NOT NULL ORDER BY nombre COLLATE NOCASE`,
-  )
-    .bind(env.ORGANIZACION_ID)
-    .all()
+  const { hoy, grupos, equipo } = await enLaCalle(env, ahora)
+  const enTour = new Set(grupos.flatMap(({ personas }) => personas.filter(({ lugar }) => lugar).map(clave)))
   return {
     hoy, ahora,
     grupos: grupos.map(({ tour, hora, estado, reservas, personas }) => ({
       tour, hora, estado, reservas,
       personas: personas.map(({ tipo, nombre, telefono, enlace, lugar }) => ({ tipo, nombre, telefono: numeroWhatsApp(telefono), enlace, lugar })),
     })),
-    equipo: equipo.map(({ codigo, tipo, nombre, telefono, auto_en }) => ({ codigo, tipo, nombre, telefono: numeroWhatsApp(telefono), auto: auto_en })),
+    equipo: equipo.map((persona) => {
+      const { codigo, tipo, nombre, telefono, auto_en, siempre, lugar } = persona
+      return { codigo, tipo, nombre, telefono: numeroWhatsApp(telefono), auto: auto_en, siempre, lugar: siempre || enTour.has(clave(persona)) ? lugar : null }
+    }),
   }
 }
 
 /** Un código nuevo deja sin efecto el anterior: sirve si el enlace llegó a quien no era. */
 export async function cambiarEquipo(env, { codigo }, ahora) {
-  const nuevo = nuevoEnlace()
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM agente_posiciones WHERE codigo = ?").bind(String(codigo)),
-    env.DB.prepare("UPDATE agente_equipo SET codigo = ?, creado_en = ?, usado_en = NULL, auto_en = NULL WHERE codigo = ?").bind(nuevo, ahora, String(codigo)),
-  ])
+  const { codigos = [] } = (await buscarPersona(env, String(codigo))) ?? {}
+  if (codigos.length)
+    await env.DB.batch(codigos.flatMap((uno) => ["agente_posiciones", "agente_equipo"].map((tabla) => env.DB.prepare(`DELETE FROM ${tabla} WHERE codigo = ?`).bind(uno))))
+  // Sin fila, el mapa le crea un enlace nuevo.
   return verMapa(env, ahora)
 }
 
@@ -151,7 +176,7 @@ const responder = (datos, estado = 200) => Response.json(datos, { status: estado
 
 /** Lo que ve un guía o un chofer: solo sus salidas. Las de mañana, solo si el dueño ya las autorizó. */
 async function verMisTours(env, persona, ahora) {
-  const { hoy, grupos } = await enLaCalle(env, ahora)
+  const { hoy, grupos, equipo } = await enLaCalle(env, ahora)
   const manana = sumarDias(hoy, 1)
   const autorizada = await env.DB.prepare("SELECT 1 FROM agente_autorizaciones WHERE fecha = ?").bind(manana).first()
   const mio = ({ personas }) => personas.some((una) => clave(una) === clave(persona))
@@ -162,7 +187,7 @@ async function verMisTours(env, persona, ahora) {
     nombre: primerNombre(persona.nombre), hoy,
     abre: mios.length ? Math.min(...mios.map(({ primera }) => primera)) - ANTES : null,
     cierra: mios.length ? Math.max(...mios.map(({ ultima }) => ultima)) + DESPUES : null,
-    auto: persona.auto_en,
+    auto: persona.auto_en, siempre: Boolean(equipo.find((una) => clave(una) === clave(persona))?.siempre),
     grupos: deHoy.map((grupo) => ({ tour: grupo.tour, hora: grupo.hora, con: quienes(grupo), reservas: grupo.reservas })),
     manana: autorizada
       ? agrupar(await salidas(env, manana)).filter(mio).map((grupo) => ({
@@ -173,30 +198,32 @@ async function verMisTours(env, persona, ahora) {
   }
 }
 
-/** Guarda la última posición si en ese momento tenía un tour. Fuera de esas horas no queda en ningún lado. */
-async function anotarLugar(env, persona, { lat, lng, precision, en, auto }) {
+/** Guarda solo el último punto. Quien no aceptó que se vea siempre, solo mientras tiene un tour. */
+async function anotarLugar(env, persona, { lat, lng, precision, en, auto = 0 }) {
   if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Aviso("El teléfono no dio una ubicación válida.")
-  const grupos = agrupar(await salidas(env, enCostaRica(en).fecha)).filter(({ primera, personas }) => primera && personas.some((una) => clave(una) === clave(persona)))
-  if (!grupos.length || en < Math.min(...grupos.map(({ primera }) => primera)) - ANTES || en > Math.max(...grupos.map(({ ultima }) => ultima)) + DESPUES) return false
+  if (auto !== SIEMPRE) {
+    const grupos = agrupar(await salidas(env, enCostaRica(en).fecha)).filter(({ primera, personas }) => primera && personas.some((una) => clave(una) === clave(persona)))
+    if (!grupos.length || en < Math.min(...grupos.map(({ primera }) => primera)) - ANTES || en > Math.max(...grupos.map(({ ultima }) => ultima)) + DESPUES) return false
+  }
   // La app manda en orden lo que no pudo enviar sin señal: una posición vieja no pisa a una nueva.
   await env.DB.prepare(
     `INSERT INTO agente_posiciones (codigo, lat, lng, precision_m, en, auto) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (codigo) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, precision_m = excluded.precision_m, en = excluded.en, auto = excluded.auto WHERE excluded.en >= en`,
   )
-    .bind(persona.codigo, lat, lng, Number.isFinite(precision) ? Math.round(precision) : null, en, auto ? 1 : 0)
+    .bind(persona.codigo, lat, lng, Number.isFinite(precision) ? Math.round(precision) : null, en, auto)
     .run()
   return true
 }
 
 /** Lo que manda la app del teléfono (Traccar Client) después del permiso único. Siempre se le dice que sí: si no, reintenta sin parar. */
-async function recibirDeLaApp(env, peticion, ahora) {
+async function recibirDeLaApp(env, peticion, auto, ahora) {
   const datos = new URLSearchParams((await peticion.text()).slice(0, 2000))
   const persona = await buscarPersona(env, datos.get("id") ?? "")
   if (!persona?.nombre) return responder({})
   if ((persona.auto_en ?? 0) < ahora - 5 * MINUTO) await env.DB.prepare("UPDATE agente_equipo SET auto_en = ? WHERE codigo = ?").bind(ahora, persona.codigo).run()
   const en = Math.min(Number(datos.get("timestamp")) * 1000 || ahora, ahora)
-  if (datos.get("lat") && datos.get("lon") && en > ahora - DESPUES)
-    await anotarLugar(env, persona, { lat: Number(datos.get("lat")), lng: Number(datos.get("lon")), precision: Number(datos.get("accuracy") ?? NaN), en, auto: true })
+  if (datos.get("lat") && datos.get("lon") && en > ahora - (auto === SIEMPRE ? GUARDA : DESPUES))
+    await anotarLugar(env, persona, { lat: Number(datos.get("lat")), lng: Number(datos.get("lon")), precision: Number(datos.get("accuracy") ?? NaN), en, auto })
   return responder({})
 }
 
@@ -222,23 +249,20 @@ async function marcar(env, persona, { reserva, estado }, ahora) {
   return verMisTours(env, persona, ahora)
 }
 
-const buscarPersona = (env, codigo) =>
-  env.DB.prepare(
-    `SELECT e.codigo, e.tipo, e.auto_en, e.persona_id AS id, coalesce(g.name, d.name) AS nombre FROM agente_equipo e
-     LEFT JOIN guides g ON e.tipo = 'guia' AND g.id = e.persona_id AND g.active = 1 AND g.organization_id = ?1
-     LEFT JOIN drivers d ON e.tipo = 'chofer' AND d.id = e.persona_id AND d.active = 1 AND d.organization_id = ?1
-     WHERE e.codigo = ?2`,
-  )
-    .bind(env.ORGANIZACION_ID, codigo)
-    .first()
+/** La persona dueña de un enlace, con el código que usó. */
+async function buscarPersona(env, codigo) {
+  const persona = (await leerEquipo(env)).find(({ codigos }) => codigos.includes(codigo))
+  return persona && { ...persona, codigo }
+}
 
 /** La puerta de los guías y choferes: el código solo da acceso a sus propias salidas. */
 export async function atenderGuia(env, peticion, ahora = Date.now()) {
   const url = new URL(peticion.url)
   const codigo = url.pathname.split("/").at(-1)
-  if (codigo === "ubicacion")
+  // La app queda conectada a una de las dos direcciones: "siempre" es la de quien leyó en su página que se ve también sin tour.
+  if (["ubicacion", "siempre"].includes(codigo))
     return peticion.method === "POST"
-      ? recibirDeLaApp(env, peticion, ahora).catch((error) => {
+      ? recibirDeLaApp(env, peticion, codigo === "siempre" ? SIEMPRE : 1, ahora).catch((error) => {
           console.error(JSON.stringify({ evento: "ubicacion:falla", error: String(error).slice(0, 300) }))
           return responder({}, error instanceof Aviso ? 200 : 500)
         })
@@ -249,7 +273,7 @@ export async function atenderGuia(env, peticion, ahora = Date.now()) {
     if (peticion.method === "GET") return responder(await verMisTours(env, persona, ahora))
     if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
-    if (cuerpo.lugar) return responder((await anotarLugar(env, persona, { ...cuerpo.lugar, en: ahora })) ? { guardada: ahora } : { fuera: true })
+    if (cuerpo.lugar) return responder((await anotarLugar(env, persona, { ...cuerpo.lugar, en: ahora, auto: 0 })) ? { guardada: ahora } : { fuera: true })
     if (cuerpo.reserva) return responder(await marcar(env, persona, cuerpo, ahora))
     await env.DB.prepare("DELETE FROM agente_posiciones WHERE codigo = ?").bind(persona.codigo).run()
     return responder({})
@@ -263,7 +287,7 @@ export async function atenderGuia(env, peticion, ahora = Date.now()) {
 /** Cada 5 minutos: avisa una sola vez si alguien sigue esperando, y borra las posiciones viejas. */
 export async function vigilarMapa(env, ahora) {
   await asegurarEquipo(env, ahora)
-  await env.DB.prepare("DELETE FROM agente_posiciones WHERE en < ?").bind(ahora - DESPUES).run()
+  await env.DB.prepare("DELETE FROM agente_posiciones WHERE en < CASE auto WHEN 2 THEN ? ELSE ? END").bind(ahora - GUARDA, ahora - DESPUES).run()
   const { grupos } = await enLaCalle(env, ahora)
   for (const grupo of grupos.filter(({ estado }) => estado === "tarde")) {
     const esperan = grupo.reservas.filter((una) => vaTarde(una, grupo, ahora))

@@ -13,6 +13,7 @@ import { cambiarEquipo, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
+import { consultar } from "./consulta.js"
 import { planear } from "./plan.js"
 import { buscarReservas, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
@@ -40,9 +41,6 @@ function verCatalogo(catalogos, { catalogo, nombre }) {
 const respuestaCliente = (faltan) =>
   `¡Gracias por contactar a Epic Adventures! Para revisar la disponibilidad, ¿nos confirmas estos datos? ${faltan.join(", ")}.`
 
-const AYUDA =
-  "Puedo buscar reservas, crear o cambiar cualquier dato de Epic, preparar la operación de un día y decirte cuánto se le debe a un guía o a un agente. Antes de guardar siempre te enseño el cambio."
-
 /** El número del dueño está en su ficha de guía. Sin una sola ficha clara, WhatsApp pregunta a quién enviarlo. */
 function telefonoDueno(env, catalogos, usuario, nombre) {
   if (!nombre || !esDueno(env, usuario)) return null
@@ -56,7 +54,16 @@ const esParaMi = (texto) => /wh?at?s+\s?a+p+|[wg]u?asap/i.test(texto) && /operac
 /** A los guías les llega desde la operación, con la autorización del dueño. */
 const esParaGuias = (texto) => /gu[ií]as\b/i.test(texto) && !/me\b|\bmi\b/i.test(texto)
 
-export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre) {
+/** En inglés, más corta o en otro tono: la escribe el modelo. Lo demás, solo si ya se la dieron y la quieren distinta. */
+const pideOtraForma = (conversacion) =>
+  /ingl[eé]s|english|franc[eé]s|traduc|m[aá]s (?:cort|breve|simple|larg|formal)|tono|formato/i.test(conversacion.at(-1).content) ||
+  (conversacion.some(({ role, content }) => role === "assistant" && content.startsWith("Operación del")) &&
+    /resum|detall|por gu[ií]a|por chofer|\bsolo\b|\bsin\b|\bcon\b|cambi/i.test(conversacion.at(-1).content))
+
+/** "Escríbele un mensaje a César" pide redactar, no abrir el WhatsApp de quien escribe. */
+const pideRedactar = (texto) => /mensaje|escr[ií]b|redact/i.test(texto) && !/wh?at?s+\s?a+p+|[wg]u?asap/i.test(texto)
+
+export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre, conversacion) {
   const utiles = (Array.isArray(plan.cambios) ? plan.cambios : []).filter(
     (cambio) => cambio?.accion && (cambio.campos?.length || cambio.accion === "marcar_pago"),
   )
@@ -88,8 +95,12 @@ export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre) {
       return cuentas(env, catalogos, { persona: plan.nombre, tipo: plan.catalogo, desde: plan.desde, hasta: plan.hasta }, ahora)
     case "cierre":
       return cierre(env, catalogos, plan.desde && plan.hasta ? { desde: plan.desde, hasta: plan.hasta } : semanaPasada(ahora))
-    case "operacion":
-      return { operacion: plan.desde ?? sumarDias(enCostaRica(ahora).fecha, 1), texto: "Aquí está la operación con un guía propuesto para cada salida. Revísala y guárdala." }
+    case "operacion": {
+      const fecha = plan.desde ?? plan.filtro?.desde ?? sumarDias(enCostaRica(ahora).fecha, 1)
+      const resumido = await resumenDelDia(env, fecha)
+      if (!resumido) return { texto: `No hay salidas confirmadas el ${fechaLegible(fecha)}.` }
+      return { operacion: fecha, texto: resumido.replaceAll("*", ""), escrito: true }
+    }
     case "whatsapp": {
       const fecha = plan.desde ?? plan.filtro?.desde ?? sumarDias(enCostaRica(ahora).fecha, 1)
       const resumido = await resumenDelDia(env, fecha)
@@ -100,7 +111,8 @@ export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre) {
       }
     }
     default:
-      return { texto: plan.mensaje?.trim() || AYUDA }
+      if (intencion === "responder" && plan.mensaje?.trim()) return { texto: plan.mensaje.trim() }
+      return consultar(env, catalogos, conversacion, plan, ahora)
   }
 }
 
@@ -119,19 +131,18 @@ function leerConversacion(entrada) {
 const rutas = {
   async "POST chat"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
     const conversacion = leerConversacion(cuerpo.mensajes)
-    let plan
-    try {
-      plan = await planear(env, catalogos, conversacion, ahora)
-    } catch {
-      throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
-    }
+    // Si el plan no se entiende, igual se intenta una respuesta escrita.
+    const plan = await planear(env, catalogos, conversacion, ahora).catch(() => ({ intencion: "consultar" }))
     if (plan.intencion !== "cambiar" && esParaMi(conversacion.at(-1).content)) plan.intencion = "whatsapp"
     else if (plan.intencion === "whatsapp" && esParaGuias(conversacion.at(-1).content)) plan.intencion = "operacion"
+    if (plan.intencion === "whatsapp" && pideRedactar(conversacion.at(-1).content)) plan.intencion = "consultar"
+    if (plan.intencion === "operacion" && pideOtraForma(conversacion)) plan.intencion = "consultar"
     try {
-      return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora, nombre)
+      return await ejecutar(env, catalogos, completarPagos(catalogos, plan, conversacion.at(-1).content, ahora), usuario, ahora, nombre, conversacion)
     } catch (error) {
       if (error.faltan) return { texto: error.message, copiar: respuestaCliente(error.faltan) }
-      throw error
+      if (error instanceof Aviso || plan.intencion !== "consultar") throw error
+      throw new Aviso("La inteligencia artificial no respondió. Inténtalo otra vez en un momento.")
     }
   },
   async "POST aprobar"({ env, usuario, ahora, cuerpo }) {
