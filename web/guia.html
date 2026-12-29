@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mis tours de hoy, Epic Adventures</title>
 <meta property="og:title" content="Tus tours de hoy en Epic">
-<meta property="og:description" content="Activa tu ubicación una sola vez y mira tus recogidas.">
+<meta property="og:description" content="Mira tus recogidas y comparte tu ubicación. Sin instalar nada.">
 <meta name="apple-mobile-web-app-title" content="Epic Guía">
 <meta name="theme-color" content="#0c0a09">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,16 +23,20 @@ h1 { font-size: 34px; font-weight: 900; letter-spacing: -.03em; line-height: 1.0
 h2 { font-size: 22px; font-weight: 800; letter-spacing: -.015em; line-height: 1.2; }
 .tenue { color: var(--tenue); font-size: 16px; }
 .falla { color: var(--mal); font-weight: 700; }
-:is(#compartir, #auto) { display: grid; gap: 14px; padding: 20px; border-radius: 26px; background: var(--carta); border: 1px solid var(--linea); }
-:is(#compartir, #auto).activo { background: #143529; border-color: var(--menta); }
-:is(#compartir, #auto) h2 { display: flex; align-items: center; gap: 12px; }
-:is(#compartir, #auto).activo h2::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--menta); animation: late 1.6s infinite; }
+#compartir { display: grid; gap: 14px; padding: 20px; border-radius: 26px; background: var(--carta); border: 1px solid var(--linea); }
+#compartir.activo { background: #143529; border-color: var(--menta); }
+#compartir h2 { display: flex; align-items: center; gap: 12px; }
+#compartir.activo h2::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--menta); animation: late 1.6s infinite; }
 #compartir.perdido h2::before { background: var(--ambar); }
-#auto ol { display: grid; gap: 18px; padding: 0; list-style: none; counter-reset: paso; }
+#auto { padding: 0 20px; border-radius: 22px; border: 1px solid var(--linea); }
+#auto summary { display: flex; align-items: center; min-height: 58px; padding: 10px 0; font-weight: 700; color: var(--tenue); cursor: pointer; }
+#auto summary::after { content: "+"; margin-left: auto; padding-left: 14px; font-size: 24px; }
+#auto[open] summary::after { content: "–"; }
+#auto summary::-webkit-details-marker { display: none; }
+#auto[open] { padding-bottom: 20px; }
+#auto ol { margin-top: 18px; display: grid; gap: 18px; padding: 0; list-style: none; counter-reset: paso; }
 #auto li { counter-increment: paso; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px 12px; }
 #auto li::before { content: counter(paso); grid-row: span 2; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--alta); color: var(--lima); font-weight: 800; }
-#auto ol.uno li:not(:nth-child(2)), #auto ol.uno li::before { display: none; }
-#auto ol.uno li { grid-template-columns: minmax(0, 1fr); }
 #auto li .boton { margin-top: 8px; justify-self: start; }
 a.boton { display: inline-flex; align-items: center; justify-content: center; color: inherit; text-decoration: none; }
 a.boton.fuerte { color: #1a2405; }
@@ -58,17 +62,16 @@ article a:not(.boton) { color: var(--lima); font-weight: 700; display: inline-fl
 <body>
 <main>
   <header><h1 id="saludo">Abriendo…</h1><p class="tenue" id="resumen"></p></header>
-  <section id="auto" aria-live="polite" hidden><h2 id="auto-titulo"></h2><p class="tenue" id="auto-explica"></p>
-    <ol id="pasos">
-      <li><p><b>Instala la app gratis.</b> Se llama Traccar Client y es la que manda tu ubicación.</p><a class="boton" id="tienda" target="_blank" rel="noreferrer">Instalar</a></li>
-      <li><p><b>Conéctala con Epic.</b> Se abre la app y tocas Aceptar.</p><a class="boton" id="conectar">Conectar</a></li>
-      <li><p><b>Enciéndela.</b> El teléfono pide el permiso de ubicación: escoge <span id="permiso"></span>.</p><a class="boton" id="encender" href="org.traccar.client://action/start">Encender</a></li>
-    </ol>
-    <button type="button" class="boton" id="ver-pasos">Volver a ver los pasos</button></section>
   <section id="compartir" hidden aria-live="polite"><h2 id="estado"></h2><p class="tenue" id="explica"></p><p class="falla" id="falla" role="alert" hidden></p><button type="button" class="boton fuerte" id="interruptor"></button></section>
   <p class="falla" id="aviso" role="alert" hidden></p>
   <div id="hoy" style="display:grid;gap:30px"></div>
   <div id="manana" style="display:grid;gap:30px"></div>
+  <details id="auto" hidden><summary id="auto-titulo"></summary><p class="tenue" id="auto-explica"></p>
+    <ol id="pasos">
+      <li><p><b>Instala la app gratis.</b> Se llama Traccar Client y es la que manda tu ubicación.</p><a class="boton" id="tienda" target="_blank" rel="noreferrer">Instalar</a></li>
+      <li><p><b>Conéctala con Epic.</b> Se abre la app y tocas Aceptar.</p><a class="boton" id="conectar">Conectar</a></li>
+      <li><p><b>Enciéndela.</b> El teléfono pide el permiso de ubicación: escoge <span id="permiso"></span>.</p><a class="boton" id="encender" href="org.traccar.client://action/start">Encender</a></li>
+    </ol></details>
 </main>
 <script>
 const $ = (id) => document.getElementById(id)
@@ -86,27 +89,17 @@ const enIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.plat
 $("tienda").href = enIphone ? "https://apps.apple.com/app/traccar-client/id843156974" : "https://play.google.com/store/apps/details?id=org.traccar.client"
 $("conectar").href = "org.traccar.client://config?" + new URLSearchParams({ url: location.origin + "/api/guia/siempre", id: codigo, accuracy: "high", distance: 0, interval: 30, heartbeat: 900, buffer: true, stop_detection: true })
 $("permiso").textContent = enIphone ? "Permitir al usarse la app, y si después pregunta, Cambiar a Permitir siempre" : "Permitir todo el tiempo"
-let verPasos = false
-$("ver-pasos").onclick = () => { verPasos = !verPasos; pintarAuto() }
 function pintarAuto() {
   const conectada = datos.auto && Date.now() - datos.auto < 3 * 864e5
-  // Quien se conectó cuando solo se veía en horas de tour decide si acepta el cambio.
-  const funciona = conectada && datos.siempre
-  const falta = conectada && !datos.siempre
   $("auto").hidden = false
-  $("auto").className = funciona ? "activo" : ""
-  $("auto-titulo").textContent = funciona ? "Tu ubicación llega sola" : falta ? "Falta un toque" : "Activa tu ubicación una sola vez"
-  $("auto-explica").textContent = funciona
-    ? `Última señal a las ${reloj(datos.auto)} La oficina de Epic la ve siempre, también cuando no tienes tour. Para detenerla, apaga Seguimiento continuo en la app Traccar Client.`
-    : falta ? "Ahora la oficina de Epic quiere ver tu ubicación siempre, de día y de noche, también cuando no tienes tour. Si estás de acuerdo, toca Conectar y acepta en la app. Mientras no lo hagas, se ve solo en las horas de tus tours."
-    : "Después llega sola, aunque el teléfono esté bloqueado. La oficina de Epic la ve siempre, de día y de noche, también cuando no tienes tour. Se guarda solo tu último punto, no el recorrido. Para apagarla, abre la app Traccar Client y apaga Seguimiento continuo."
-  $("pasos").hidden = funciona && !verPasos
-  $("pasos").className = falta ? "uno" : ""
-  $("ver-pasos").hidden = !funciona
-  $("ver-pasos").textContent = verPasos ? "Ocultar los pasos" : "Volver a ver los pasos"
+  $("auto-titulo").textContent = conectada ? "La app Traccar Client está enviando tu ubicación" : "¿Prefieres compartir con el teléfono bloqueado?"
+  $("auto-explica").textContent = conectada
+    ? `Última señal a las ${reloj(datos.auto)} ${datos.siempre ? "La oficina de Epic la ve también cuando no tienes tour." : "La oficina de Epic la ve solo en las horas de tus tours."} Para detenerla, apaga Seguimiento continuo en la app, o bórrala. Ya no hace falta para tus tours.`
+    : "Es opcional y necesita una app. La oficina de Epic ve tu ubicación siempre, de día y de noche, también cuando no tienes tour. Se guarda solo tu último punto, no el recorrido. Para apagarla, abre la app Traccar Client y apaga Seguimiento continuo."
+  $("pasos").hidden = Boolean(conectada)
 }
 
-let datos = null, vigia = null, pantalla = null, ultimo = null, enviado = 0, enviando = false, activo = false
+let datos = null, vigia = null, pantalla = null, ultimo = null, enviado = 0, enviando = false, activo = false, negado = false
 /** Lo marcado sin señal se guarda en el teléfono y sale solo cuando vuelve el internet. */
 let pendientes = guardado(CLAVE + ":pendientes") ?? {}
 
@@ -152,13 +145,13 @@ function pintar() {
 }
 function pintarCompartir(falla) {
   const ahora = Date.now(), caja = $("compartir")
-  caja.hidden = !datos.abre || ahora > datos.cierra || (!activo && Boolean(datos.auto) && ahora - datos.auto < 3 * 864e5)
+  caja.hidden = !datos.abre || ahora > datos.cierra 
   const temprano = ahora < datos.abre, perdido = activo && ahora - enviado > 90000
   caja.className = activo ? (perdido ? "activo perdido" : "activo") : ""
-  $("estado").textContent = activo ? (perdido ? "Buscando señal" : "Compartiendo tu ubicación") : "Sin instalar nada, solo por hoy"
-  $("explica").textContent = temprano ? `Se puede compartir desde las ${reloj(datos.abre)}`
-    : activo ? `${enviado ? `Enviada a las ${reloj(enviado)} ` : ""}Deja esta página abierta. Si bloqueas el teléfono o abres otra app, se detiene hasta que vuelvas.`
-    : "Solo la oficina de Epic ve dónde vas. Se apaga sola al terminar tus tours y no se guarda el recorrido."
+  $("estado").textContent = activo ? (perdido ? "Buscando señal" : "Compartiendo tu ubicación") : "Comparte dónde vas"
+  $("explica").textContent = temprano ? `${guardado(CLAVE + ":acepta") ? "Empieza sola si tienes esta página abierta" : "Se puede compartir"} desde las ${reloj(datos.abre)}`
+    : activo ? `${enviado ? `Enviada a las ${reloj(enviado)} ` : ""}Deja esta página abierta y el teléfono sin bloquear. Si lo guardas o abres otra app, la oficina ve tu último punto hasta que vuelvas.`
+    : "No hay que instalar nada. Solo la oficina de Epic ve dónde vas, y solo en las horas de tus tours con esta página abierta. No se guarda el recorrido. La próxima vez empieza sola al abrir la página."
   $("interruptor").textContent = activo ? "Dejar de compartir" : "Compartir mi ubicación"
   $("interruptor").className = activo ? "boton" : "boton fuerte"
   $("interruptor").disabled = temprano
@@ -206,6 +199,7 @@ function vigilar() {
   if (vigia !== null) navigator.geolocation.clearWatch(vigia)
   vigia = navigator.geolocation.watchPosition((lugar) => { ultimo = lugar; enviarLugar() }, ({ code }) => {
     if (code !== 1) return
+    negado = true
     parar(false)
     pintarCompartir("El teléfono no dio permiso. Actívalo en los ajustes del navegador, en Ubicación, y vuelve a intentarlo.")
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 })
@@ -213,8 +207,9 @@ function vigilar() {
 function empezar() {
   if (!navigator.geolocation) return pintarCompartir("Este navegador no puede compartir la ubicación. Abre el enlace en Safari o en Chrome.")
   activo = true
+  negado = false
   enviado = 0
-  guardar(CLAVE + ":activo", datos.hoy)
+  guardar(CLAVE + ":acepta", true)
   vigilar()
   despierta()
   pintarCompartir(null)
@@ -225,7 +220,7 @@ function parar(decirle = true) {
   vigia = null
   ultimo = null
   pantalla?.release().catch(() => {})
-  guardar(CLAVE + ":activo", null)
+  if (decirle) guardar(CLAVE + ":acepta", null)
   if (decirle) pedir({ parar: true }).catch(() => pintarCompartir("Dejaste de compartir, pero no hay señal. Tu última ubicación se borra al terminar el día."))
   pintarCompartir(null)
 }
@@ -234,6 +229,8 @@ $("interruptor").onclick = () => (activo ? parar() : empezar())
 async function actualizar() {
   try {
     datos = await pedir()
+    // Quien ya aceptó en este teléfono no vuelve a tocar nada: empieza sola en las horas de sus tours.
+    if (!activo && !negado && datos.abre && guardado(CLAVE + ":acepta") && Date.now() >= datos.abre && Date.now() < datos.cierra) empezar()
     pintar()
     if (Object.keys(pendientes).length) await despachar()
   } catch (error) {
@@ -244,7 +241,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) retur
 addEventListener("online", actualizar)
 setInterval(() => { if (document.hidden) return; enviarLugar(); if (datos) pintarCompartir() }, 5000)
 setInterval(() => document.hidden || actualizar(), 30000)
-actualizar().then(() => { if (datos?.abre && guardado(CLAVE + ":activo") === datos.hoy && Date.now() < datos.cierra) empezar() })
+actualizar()
 </script>
 </body>
 </html>

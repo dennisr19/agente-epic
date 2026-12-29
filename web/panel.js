@@ -1064,6 +1064,7 @@
   const abiertosMapa = new Set()
   let mapa = null
   let relojMapa = 0
+  let ultimoMapa = null
 
   /** Senderos del Parque Nacional Manuel Antonio, de OpenStreetMap (licencia ODbL): puntos seguidos, en cienmilésimas de grado desde 9,37 y -84,16. */
   const SENDEROS = {
@@ -1078,13 +1079,23 @@
     "Puerto Escondido": ["1008,2063 -11,7 -8,5 -4,8 -1,21 7,19 -4,31 -8,34 -10,31 20,23 0,29 1,30 14,13 12,23"],
     "Punta Catedral": ["983,1316 -5,-9 2,-11 -10,-10 -8,-10 1,-15 -15,-11 -12,-1 -7,-7 -8,7 -10,-8 -8,-7 -10,-2 -12,0 -4,-17 -21,-15 -7,5 -8,1 -6,-5 -12,-5 -4,-15 -9,7 -16,3 -3,-5 -7,-2 -10,0 -1,7 -6,2 -7,0 -8,9 -9,7 -6,3 1,10 -3,10 -3,12 -2,39 -5,21 -5,20 2,15 1,14 -10,10 7,4 4,7 8,7 8,5 9,0 10,7 14,10 -1,5 9,6 1,7 6,6 3,8 5,5 5,8 9,3 7,-1 7,6 9,1 5,4 7,1 5,5 6,-8 2,-8 10,-11 7,-4 8,-1 5,4 7,-7 9,-16 -1,-20 3,-6 2,-8 -1,-9 7,-4 2,-7 25,-14 20,16"],
   }
-  const senderos = Object.entries(SENDEROS).map(([nombre, tramos]) => ({
-    nombre,
-    tramos: tramos.map((tramo) => {
-      let [y, x] = [0, 0]
-      return tramo.split(" ").map((paso) => { const [dy, dx] = paso.split(",").map(Number); y += dy; x += dx; return [9.37 + y / 1e5, -84.16 + x / 1e5] })
-    }),
-  }))
+  /** Los canales del manglar que está arriba de El Cocal, su orilla y la calle del barrio. Misma fuente y mismo formato. */
+  const CANALES = [
+    "6300,-580 70,-55 70,-65 80,-50 80,-50 100,0 75,22 64,-24 76,-50 113,-23 43,-12 34,-23 51,-24 52,-11 29,26 30,7 31,-20 7,-45 -21,-44 -34,-35 -42,-22 -16,-15 -5,-24 12,-20 20,-23 38,-13 23,-15 16,-28 21,-13 19,4 29,0 16,-13 33,-28 34,-9 39,-12 29,-10 23,-20 32,-22 27,-34",
+    "7598,-1373 27,-37 13,-51 0,-37 -17,-56 -11,-49 26,-30 14,-45 32,-52 44,-7 53,-54",
+    "7280,-1188 50,42 44,41 25,31 23,32 22,11 22,-2 27,-8 19,4 9,15 -2,24 6,22 17,9 14,-6 24,-15 14,-2 23,8 54,28 28,8 30,0 19,15 5,12 -5,16 -14,2 -18,-6 -17,-2 -19,7 -47,17 -32,17 -6,10 1,11 14,8 11,0 11,-5 18,-7 18,5 9,23 15,18 15,4 13,-4 10,-14 4,-28 16,-20 14,2 13,19 15,34 17,66 -1,20",
+  ]
+  const ORILLA_MANGLAR = "6766,-394 26,10 -1,38 145,-25 10,35 -64,30 -37,45 39,65 37,7 48,-40 207,-88 64,-73 124,-82 28,-49 -49,-125 134,-54 57,10 15,37 40,-4 -6,-46 109,-16 21,95 193,-37 -29,-82 197,-78 128,72 35,51 80,-18 -6,63 77,127 -17,72 -71,75 164,-62 119,47 137,-60 0,-72 -207,29 -70,-41 41,-162 -107,-19 41,-78 -4,-47 -56,-42 -88,3 1,-31 83,8 -12,-72 -48,-8 -134,47 -122,13 -44,33 -37,-207 66,-37 50,-170 -42,0 -37,-36 -17,-93 -44,-26 18,-43 56,3 13,-24 -56,-39 -16,-34 16,-33 89,-43 -76,-60 -13,-71 -79,34 -15,-56 -29,-19 0,-52 -44,-17 22,-39 199,-94 108,-203 -64,-85 -72,10 -83,73 -109,56 4,114 -39,41 -167,45 -321,285 -24,94 54,82 -4,60 -59,108 -77,49 -148,-75 -88,82 -32,62 32,48 -275,254 -6,56 101,11 23,21 -3,38 53,7 35,44 82,-20 14,22 -34,39 28,61 -125,76 59,150 -160,32 45,18"
+  const CALLE_COCAL = "6580,-862 31,-93 12,-35 156,-174 60,-73 36,-51 28,-38 22,-31 81,-114 43,-61 28,-45 65,-106 40,-53"
+  const trazar = (tramo) => {
+    let [y, x] = [0, 0]
+    return tramo.split(" ").map((paso) => { const [dy, dx] = paso.split(",").map(Number); y += dy; x += dx; return [9.37 + y / 1e5, -84.16 + x / 1e5] })
+  }
+  const senderos = Object.entries(SENDEROS).map(([nombre, tramos]) => ({ nombre, tramos: tramos.map(trazar) }))
+  const canales = CANALES.map(trazar)
+  const orillaManglar = trazar(ORILLA_MANGLAR)
+  const calleCocal = trazar(CALLE_COCAL)
+  const MANGLAR = [[9.4328, -84.1781], [9.4486, -84.1646]]
   const PARQUE = [[9.3764, -84.1502], [9.3917, -84.1366]]
   /** Metros de un punto al tramo más cercano. A esta escala el terreno se trata como plano. */
   const lejosDe = ({ lat, lng }, tramo) => Math.min(...tramo.slice(1).map((hasta, i) => {
@@ -1093,9 +1104,19 @@
     const t = largo ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / largo)) : 0
     return Math.hypot(ax + t * (bx - ax), ay + t * (by - ay))
   }))
-  const lugarEnParque = (lugar) => {
-    const [[sur, oeste], [norte, este]] = PARQUE
-    if (lugar.lat < sur || lugar.lat > norte || lugar.lng < oeste || lugar.lng > este) return ""
+  const dentroDe = ({ lat, lng }, [[sur, oeste], [norte, este]]) => lat >= sur && lat <= norte && lng >= oeste && lng <= este
+  /** Un punto está dentro si una línea hacia el este cruza la orilla un número impar de veces. */
+  const enElManglar = ({ lat, lng }) => orillaManglar.reduce((dentro, [ay, ax], i) => {
+    const [by, bx] = orillaManglar.at(i - 1)
+    return (ay > lat) !== (by > lat) && lng < ax + ((lat - ay) * (bx - ax)) / (by - ay) ? !dentro : dentro
+  }, false)
+  const lugarEnCocal = (lugar) => {
+    if (Math.min(...canales.map((canal) => lejosDe(lugar, canal))) < 45) return "En el agua, manglar de El Cocal"
+    if (enElManglar(lugar)) return "En el manglar de El Cocal"
+    return lejosDe(lugar, calleCocal) < 120 ? "En El Cocal" : ""
+  }
+  const nombreDelLugar = (lugar) => {
+    if (!dentroDe(lugar, PARQUE)) return lugarEnCocal(lugar)
     const [cerca] = senderos.map(({ nombre, tramos }) => ({ nombre, metros: Math.min(...tramos.map((tramo) => lejosDe(lugar, tramo))) })).sort((a, b) => a.metros - b.metros)
     return cerca.nombre && cerca.metros < 40 ? `En el parque, sendero ${cerca.nombre}` : "En el parque"
   }
@@ -1120,6 +1141,13 @@
       const largo = [...tramos].sort((a, b) => b.length - a.length)[0]
       if (nombre) L.tooltip({ permanent: true, direction: "center", className: "ea-sendero" }).setLatLng(largo[largo.length >> 1]).setContent(nombre).addTo(mapa)
     }
+    L.polygon(orillaManglar, { stroke: false, fillColor: "#0f766e", fillOpacity: .16, interactive: false }).addTo(mapa)
+    for (const canal of canales) {
+      L.polyline(canal, { color: "#fff", weight: 8, interactive: false }).addTo(mapa)
+      L.polyline(canal, { color: "#0369a1", weight: 4, interactive: false }).addTo(mapa)
+    }
+    for (const [texto, punto] of [["Manglar de El Cocal", [9.4435, -84.1748]], ["El Cocal", [9.4379, -84.1735]], ["Estero", [9.4362, -84.1666]]])
+      L.tooltip({ permanent: true, direction: "center", className: "ea-sendero ea-canal" }).setLatLng(punto).setContent(texto).addTo(mapa)
     const acercado = () => { lienzo.dataset.lejos = mapa.getZoom() < 15 ? "si" : "" }
     mapa.on("zoomend", acercado)
     acercado()
@@ -1130,7 +1158,20 @@
   const iniciales = (nombre) => nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("")
   const urlGuia = (codigo) => `${location.origin}/guia/${codigo}`
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
-  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic. Ábrelo una sola vez y sigue los pasos para que la oficina vea tu ubicación. Se ve siempre, también cuando no tienes tour, y la apagas cuando quieras en la app: ${urlGuia(codigo)}`
+  const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic, no hay que instalar nada. El día de tu tour ábrelo, toca Compartir mi ubicación y deja la página abierta. La oficina ve dónde vas solo en las horas de tus tours: ${urlGuia(codigo)}`
+
+  const verZona = (zona) => { mapa?.fitBounds(zona); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+  /** El kayak de mar y el alquiler no pasan por el manglar. */
+  const esKayak = ({ tour }) => /kayak|cocal/.test(plano(tour)) && !/\bsea\b|\bmar\b|alquiler/.test(plano(tour))
+  const EN_MARCHA = ["en_camino", "tarde", "sin_noticias", "en_tour"]
+  /** El mapa abre en el parque. Solo abre en el manglar si allá hay movimiento y en el parque no. */
+  function zonaDeAhora({ grupos, equipo }) {
+    const enMarcha = grupos.filter(({ estado }) => EN_MARCHA.includes(estado))
+    const lugares = equipo.map(({ lugar }) => lugar).filter((lugar) => lugar?.fresca)
+    const parque = enMarcha.some(({ tour }) => /manuel antonio/.test(plano(tour))) || lugares.some((lugar) => dentroDe(lugar, PARQUE))
+    const manglar = enMarcha.some(esKayak) || lugares.some((lugar) => lugarEnCocal(lugar))
+    return manglar && !parque ? MANGLAR : PARQUE
+  }
 
   const verEnMapa = ({ lat, lng }) => { mapa?.setView([lat, lng], 17); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
   function ponerAlfileres(grupos, equipo, ahora) {
@@ -1148,7 +1189,7 @@
       caja.dataset.estado = lugar.fresca ? grupo?.estado ?? "" : "vieja"
       caja.classList.add("ea-anda")
       alfiler.setLatLng([lugar.lat, lugar.lng])
-      const detalles = [grupo ? `${grupo.tour}, ${grupo.hora}` : "Sin tour ahora", lugarEnParque(lugar), haceCuanto(lugar.en, ahora)].filter(Boolean)
+      const detalles = [grupo ? `${grupo.tour}, ${grupo.hora}` : "Sin tour ahora", nombreDelLugar(lugar), haceCuanto(lugar.en, ahora)].filter(Boolean)
       alfiler.setPopupContent(h("div", {}, h("strong", {}, nombre), detalles.map((detalle) => h("div", {}, detalle))))
       setTimeout(() => caja.classList.remove("ea-anda"), 1300)
     }
@@ -1177,20 +1218,17 @@
   const filasEquipo = h("div", {})
   const filtrarEquipo = () => { for (const fila of filasEquipo.children) fila.hidden = !plano(fila.dataset.nombre).includes(plano(buscarPersona.value.trim())) }
   const cajaEquipo = h("details", { className: "ea-tarjeta ea-equipo" }, h("summary", {}, "Enlaces de guías y choferes"),
-    h("p", { className: "ea-tenue" }, "Envíaselo una vez. La persona da el permiso en su teléfono y desde ese día la ves siempre, también sin tour. Su página se lo explica y puede apagarla en la app. El mapa lo ven solo quienes entran a Epic con su usuario."),
+    h("p", { className: "ea-tenue" }, "No hay que instalar nada. El día del tour la persona abre su enlace, toca Compartir mi ubicación y deja la página abierta. Con el teléfono bloqueado se queda su último punto. El mapa lo ven solo quienes entran a Epic con su usuario."),
     h("div", { className: "ea-pie" }, buscarPersona), filasEquipo)
 
   /** Quién ya dio el permiso, dónde está y cuándo dio señal. */
   const conectados = h("section", { className: "ea-tarjeta ea-conectados" })
   function filaConectado(uno, ahora) {
-    const { nombre, tipo, lugar, siempre, auto } = uno
-    const donde = lugar && lugarEnParque(lugar)
+    const { nombre, tipo, lugar, auto } = uno
+    const donde = lugar && nombreDelLugar(lugar)
     return h("div", { className: "ea-linea" },
-      h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`),
-        !siempre && h("p", { className: "ea-aviso-fila" }, "Se conectó cuando la ubicación se veía solo en horas de tour. Falta que abra su enlace y toque Conectar para verla siempre.")),
-      h("span", { className: "ea-opciones" },
-        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
-        !siempre && h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, `Hola ${nombre.trim().split(/\s+/)[0]}. Ahora la oficina de Epic quiere ver tu ubicación siempre, también cuando no tienes tour. Si estás de acuerdo, abre tu enlace, toca Conectar y acepta: ${urlGuia(uno.codigo)}`) }, "Pedírselo")))
+      h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`)),
+      lugar && h("span", { className: "ea-opciones" }, boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico")))
   }
 
   function pintarMapa({ grupos, equipo, ahora, dueno }) {
@@ -1199,20 +1237,21 @@
       ? [...grupos].sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado)).map((grupo) => filaGrupo(grupo, ahora))
       : [h("p", { className: "ea-vacio" }, "Hoy no hay salidas confirmadas.")]))
     filasEquipo.replaceChildren(...equipo.map((uno) => h("div", { className: "ea-linea", "data-nombre": uno.nombre },
-      h("div", {}, h("strong", {}, uno.nombre), h("p", { className: "ea-tenue" }, `${uno.tipo === "guia" ? "Guía" : "Chofer"}. ${uno.auto ? `Ubicación automática, última señal ${momento(uno.auto)}` : "Todavía no activa su ubicación automática"}`)),
+      h("div", {}, h("strong", {}, uno.nombre), h("p", { className: "ea-tenue" }, `${uno.tipo === "guia" ? "Guía" : "Chofer"}. ${uno.lugar ? "Comparte su ubicación" : uno.auto ? `Última señal ${momento(uno.auto)}` : "Sin ubicación por ahora"}`)),
       h("span", { className: "ea-opciones" },
         h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, paraGuia(uno)) }, "WhatsApp"),
         boton("Copiar", (evento) => copiar(urlGuia(uno.codigo), evento.currentTarget), "ea-chico"),
         dueno && accion("Cambiar enlace", "equipo", () => (confirm(`El enlace actual de ${uno.nombre} dejará de funcionar. ¿Lo cambio?`) ? { codigo: uno.codigo } : null), pintarMapa, "ea-chico")))))
     filtrarEquipo()
-    const activos = equipo.filter(({ auto }) => auto).sort((a, b) => b.auto - a.auto)
+    const activos = equipo.filter(({ auto, lugar }) => auto || lugar).sort((a, b) => (b.lugar?.en ?? b.auto) - (a.lugar?.en ?? a.auto))
     const visibles = equipo.filter(({ lugar }) => lugar)
     conectados.replaceChildren(
       h("h3", {}, `Conectados: ${activos.length} de ${equipo.length}`),
       h("div", { className: "ea-pie" },
-        boton("Ver el parque", () => { mapa?.fitBounds(PARQUE); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico"),
+        boton("Ver el parque", () => verZona(PARQUE), "ea-chico"),
+        boton("Ver el kayak", () => verZona(MANGLAR), "ea-chico"),
         visibles.length > 0 && boton("Ver a todos", () => { mapa?.fitBounds(visibles.map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 17 }); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico")),
-      ...(activos.length ? activos.map((uno) => filaConectado(uno, ahora)) : [h("p", { className: "ea-tenue ea-nadie" }, "Todavía nadie ha dado el permiso. Envía el enlace desde la lista de abajo.")]))
+      ...(activos.length ? activos.map((uno) => filaConectado(uno, ahora)) : [h("p", { className: "ea-tenue ea-nadie" }, "Ahora nadie comparte su ubicación. Envía el enlace desde la lista de abajo.")]))
     ponerAlfileres(grupos, equipo, ahora)
   }
 
@@ -1224,14 +1263,18 @@
       // Con un menú abierto o escribiendo, la lista espera para no moverse bajo el dedo.
       if (document.hidden || filasEquipo.contains(document.activeElement)) return
       try {
-        pintarMapa(await pedir("mapa"))
+        ultimoMapa = await pedir("mapa")
+        pintarMapa(ultimoMapa)
       } catch (error) {
         if (!listaGrupos.children.length) listaGrupos.replaceChildren(h("p", { className: "ea-vacio ea-falla" }, error.message))
       }
     }
     relojMapa = setInterval(refrescarMapa, 15000)
     await Promise.all([refrescarMapa(), prepararMapa().catch(() => lienzo.replaceChildren(h("p", { className: "ea-vacio" }, "No se pudo cargar el mapa. La lista de grupos sí está al día.")))])
-    if (mapa) refrescarMapa()
+    if (mapa && ultimoMapa) {
+      mapa.fitBounds(zonaDeAhora(ultimoMapa))
+      pintarMapa(ultimoMapa)
+    }
   }
 
   // ------------------------------------------------------------- Cambios

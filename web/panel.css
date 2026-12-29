@@ -225,6 +225,7 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 .ea-lienzo .leaflet-tooltip { padding: 0; border: 0; background: none; box-shadow: none; color: #1c1917; font-family: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .ea-lienzo .leaflet-tooltip::before { display: none; }
 .ea-lienzo .ea-sendero { color: #7c2d12; }
+.ea-lienzo .ea-canal { color: #0c4a6e; font-size: 14px; }
 .ea-lienzo[data-lejos="si"] .ea-sendero { display: none; }
 .ea-lienzo .ea-nombre { padding: 3px 9px; border-radius: 99px; background: #fff; text-shadow: none; font-size: 14px; box-shadow: 0 1px 5px rgb(0 0 0 / .35); }
 .ea-conectados { flex: none; }
