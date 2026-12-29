@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { atender } from "../src/panel/api.js"
-import { agrupar, atenderEnlaceMapa, atenderGuia, cambiarEquipo, enlaceDelMapa, verMapa, vigilarMapa } from "../src/mapa.js"
+import { agrupar, atenderEnlaceMapa, atenderGuia, cambiarEquipo, enlaceDelMapa, verEnlaceMapa, verMapa, vigilarMapa } from "../src/mapa.js"
 import { verEnvios } from "../src/operacion.js"
 import { preparar } from "./base.js"
 
@@ -207,4 +207,16 @@ test("el enlace del dueño abre el mapa sin clientes ni teléfonos, y al cambiar
   assert.equal((await pedir("otro", "07:22")).http, 404)
   const nuevo = await enlaceDelMapa(env, "dueno", 3, true)
   assert.deepEqual([(await pedir(enlace, "07:23")).http, (await pedir(nuevo, "07:23")).http], [404, 200])
+})
+
+test("dentro de Epic se ve el mismo mapa del kayak, solo con sesión", async () => {
+  const { env, guia } = await calle()
+  await guia("César Solano", "07:20", AQUI)
+  assert.ok((await verEnlaceMapa(env, A_LAS("07:21"))).personas.some(({ nombre, lugar }) => nombre === "César Solano" && lugar))
+  const pedir = (user) => atender({ fetch: async () => Response.json(user && { user }) }, env, new Request(`${ORIGEN}/api/agente/kayak`), {}, {})
+  assert.equal((await pedir(null)).status, 401)
+  assert.equal((await pedir({ email: "x@y.z", organizationId: "otra" })).status, 401)
+  const visto = await pedir({ email: "x@y.z", organizationId: env.ORGANIZACION_ID })
+  assert.equal(visto.status, 200)
+  assert.ok(Array.isArray((await visto.json()).personas))
 })

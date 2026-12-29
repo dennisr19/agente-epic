@@ -65,7 +65,7 @@ export const conAgente = (epic, panel) => ({
       return new Response(panel[cual] ?? panel.hotel, {
         headers: {
           "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": cual === "mapa" ? "strict-origin" : "same-origin",
-          "X-Frame-Options": "DENY", "X-Robots-Tag": "noindex",
+          "X-Frame-Options": cual === "mapa" ? "SAMEORIGIN" : "DENY", "X-Robots-Tag": "noindex",
         },
       })
     if (pathname.startsWith("/api/mapa/")) return atenderEnlaceMapa(ajustes(env), peticion)

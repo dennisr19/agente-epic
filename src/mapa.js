@@ -199,7 +199,7 @@ async function proximoKayak(env, ahora) {
 }
 
 /** Lo que ve quien abre el enlace del dueño: solo nombres, tour y lugar. Ni clientes ni teléfonos. */
-async function verEnlaceMapa(env, ahora) {
+export async function verEnlaceMapa(env, ahora) {
   const [{ grupos, equipo }, salida, proximo] = await Promise.all([verMapa(env, ahora), ajuste(env, "salida_kayak"), proximoKayak(env, ahora)])
   const enCurso = grupos.filter(({ estado }) => !["terminado", "nadie", "sin_hora"].includes(estado))
   const personas = equipo.map(({ codigo, nombre, tipo, lugar }) => {

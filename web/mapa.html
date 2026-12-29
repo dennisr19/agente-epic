@@ -64,9 +64,14 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .maplibregl-ctrl-group button { width: 46px; height: 46px; }
 .tres { font-weight: 800; color: #1c1917; font-size: 15px; }
 .maplibregl-ctrl-group .ancho { width: auto; min-width: 46px; padding: 0 12px; }
+.dentro #gente, .dentro #mover { display: none; }
+.dentro #hoja { max-width: 340px; padding: 10px; gap: 6px; border-radius: 20px; }
+.dentro #hoja h1 { font-size: 16px; }
 .con-foto .nombre { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000, 0 0 5px #000; }
 @keyframes late { 50% { opacity: .35; } }
 @keyframes onda { from { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 0 rgb(20 118 79 / .55); } to { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 20px rgb(20 118 79 / 0); } }
+/* Dentro de Epic y en el teléfono se acerca con los dedos: así caben los demás botones. */
+@media (max-width: 500px) { .dentro .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; } }
 @media (min-width: 760px) { #hoja { max-height: 70%; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
@@ -86,7 +91,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 <script>
 const $ = (id) => document.getElementById(id)
 const nodo = (etiqueta, clase, ...dentro) => { const uno = Object.assign(document.createElement(etiqueta), { className: clase }); uno.append(...dentro); return uno }
-const ruta = "/api/mapa/" + location.pathname.split("/").pop()
+const codigo = location.pathname.split("/").pop()
+/** Dentro de Epic entra con la sesión de Epic. Por fuera, con el código del enlace. */
+const ruta = codigo === "epic" ? "/api/agente/kayak" : "/api/mapa/" + codigo
+if (codigo === "epic") document.documentElement.classList.add("dentro")
 const DATOS = "https://cdn.jsdelivr.net/gh/dennisr19/agente-epic@69b479e841451f6beece254c8433ed011fddb261/data/"
 const traer = (archivo, integrity) => fetch(DATOS + archivo, { integrity }).then((respuesta) => respuesta.json())
 /** El fondo se pide antes de que cargue la librería del mapa: así aparecen juntos. */
@@ -122,7 +130,7 @@ function acercar(punto, linea) {
 }
 const tronco = trazar(TRONCO), oeste = trazar(OESTE), este = trazar(ESTE)
 const union = tronco.findIndex(([x, y]) => metros([x, y], este[0]) < 1)
-let salida = [-84.166597, 9.433183], recorridos = []
+let salida = [-84.167385, 9.434015], recorridos = []
 function armarRecorridos() {
   // Entra al canal un poco más arriba del punto más cercano, como lo haría un kayak.
   const { sitio, i } = acercar(salida, tronco.slice(0, union))
@@ -190,6 +198,8 @@ function prepararMapa() {
     },
     onRemove() {},
   }, "top-right")
+  // La mención de las fuentes se recoge sola a los 5 segundos y se abre al tocar su botón.
+  setTimeout(() => { const mencion = document.querySelector(".maplibregl-ctrl-attrib"); mencion?.classList.remove("maplibregl-compact-show"); mencion?.removeAttribute("open") }, 5000)
   mapa.on("dragstart", () => { siguiendo = null; pintarGente() })
   // Fuera de la zona dibujada se usan las calles de OpenStreetMap.
   mapa.on("moveend", () => {
@@ -333,7 +343,7 @@ function editar(si) {
   pintarGente()
   if (si) {
     siguiendo = null
-        mapa.easeTo({ center: salida, zoom: 18, pitch: 0, bearing: 0, duration: 800 })
+    mapa.easeTo({ center: salida, zoom: 18, pitch: 0, bearing: 0, duration: 800 })
   } else encuadrar(CAJA)
 }
 $("ver-kayak").onclick = () => { siguiendo = null; pintarGente(); encuadrar(CAJA) }
@@ -343,6 +353,12 @@ $("ver-todos").onclick = () => {
   for (const { lugar } of datos.personas) if (lugar) caja.extend([lugar.lng, lugar.lat])
   encuadrar(caja)
 }
+// Epic pide ver a una persona de su lista.
+addEventListener("message", ({ origin, data }) => {
+  if (origin !== location.origin || !mapa || editando) return
+  const persona = datos?.personas.find(({ nombre, lugar }) => lugar && nombre === data?.ver)
+  if (persona) seguir(persona)
+})
 $("mover").onclick = () => editar(true)
 $("cancelar").onclick = () => editar(false)
 $("guardar").onclick = async () => {

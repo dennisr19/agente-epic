@@ -10,7 +10,7 @@ import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
-import { cambiarEquipo, enlaceDelMapa, verMapa } from "../mapa.js"
+import { cambiarEquipo, enlaceDelMapa, verEnlaceMapa, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
@@ -227,6 +227,8 @@ const rutas = {
     const dueno = esDueno(env, usuario)
     return { ...(await verMapa(env, ahora)), dueno, ...(dueno && { enlace: await enlaceDelMapa(env, usuario, ahora) }) }
   },
+  /** El mapa del kayak dentro de Epic: lo ve quien tiene acceso al sistema. La salida se mueve desde el enlace del dueño. */
+  "GET kayak": ({ env, ahora }) => verEnlaceMapa(env, ahora),
   async "POST enlace_mapa"({ env, usuario, ahora }) {
     if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia este enlace.")
     return { enlace: await enlaceDelMapa(env, usuario, ahora, true) }

@@ -1095,7 +1095,6 @@
   const canales = CANALES.map(trazar)
   const orillaManglar = trazar(ORILLA_MANGLAR)
   const calleCocal = trazar(CALLE_COCAL)
-  const MANGLAR = [[9.4328, -84.1781], [9.4486, -84.1646]]
   const PARQUE = [[9.3764, -84.1502], [9.3917, -84.1366]]
   /** Metros de un punto al tramo más cercano. A esta escala el terreno se trata como plano. */
   const lejosDe = ({ lat, lng }, tramo) => Math.min(...tramo.slice(1).map((hasta, i) => {
@@ -1159,20 +1158,35 @@
   const porWhatsApp = (telefono, texto) => `https://wa.me/${telefono ?? ""}?text=${encodeURIComponent(texto)}`
   const paraGuia = ({ nombre, codigo }) => `Hola ${nombre.trim().split(/\s+/)[0]}. Este es tu enlace de Epic, ábrelo y sigue los 3 pasos para que la oficina vea dónde vas. Es una sola vez y toma unos 2 minutos. Se ve siempre, también cuando no tienes tour, y la apagas cuando quieras en la app: ${urlGuia(codigo)}`
 
-  const verZona = (zona) => { mapa?.fitBounds(zona); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+  /** Arriba se elige el recorrido: el kayak es la misma página que abre el enlace directo; el parque sigue en su mapa. */
+  const marcoKayak = h("iframe", { title: "Mapa del kayak en vivo", allow: "geolocation" })
+  const zonas = { kayak: h("button", { type: "button", onclick: () => verZona("kayak") }, "Kayak"), parque: h("button", { type: "button", onclick: () => { verZona("parque"); mapa?.fitBounds(PARQUE) } }, "Parque") }
+  const cuadro = h("div", { className: "ea-cuadro" }, h("div", { className: "ea-zonas", role: "group", "aria-label": "Recorrido" }, zonas.kayak, zonas.parque), marcoKayak, lienzo)
+  function verZona(zona) {
+    cuadro.dataset.zona = zona
+    for (const [cual, control] of Object.entries(zonas)) control.ariaPressed = String(cual === zona)
+    if (zona === "kayak" && !marcoKayak.src) marcoKayak.src = "/mapa/epic"
+    if (zona === "parque") mapa?.invalidateSize()
+  }
   /** El kayak de mar y el alquiler no pasan por el manglar. */
   const esKayak = ({ tour }) => /kayak|cocal/.test(plano(tour)) && !/\bsea\b|\bmar\b|alquiler/.test(plano(tour))
   const EN_MARCHA = ["en_camino", "tarde", "sin_noticias", "en_tour"]
-  /** El mapa abre en el parque. Solo abre en el manglar si allá hay movimiento y en el parque no. */
+  /** Abre en el kayak. Solo abre en el parque si allá hay movimiento y en el manglar no. */
   function zonaDeAhora({ grupos, equipo }) {
     const enMarcha = grupos.filter(({ estado }) => EN_MARCHA.includes(estado))
     const lugares = equipo.map(({ lugar }) => lugar).filter((lugar) => lugar?.fresca)
     const parque = enMarcha.some(({ tour }) => /manuel antonio/.test(plano(tour))) || lugares.some((lugar) => dentroDe(lugar, PARQUE))
     const manglar = enMarcha.some(esKayak) || lugares.some((lugar) => lugarEnCocal(lugar))
-    return manglar && !parque ? MANGLAR : PARQUE
+    return parque && !manglar ? "parque" : "kayak"
   }
 
-  const verEnMapa = ({ lat, lng }) => { mapa?.setView([lat, lng], 17); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+  const verEnMapa = (lugar, nombre) => {
+    const zona = dentroDe(lugar, PARQUE) ? "parque" : "kayak"
+    verZona(zona)
+    if (zona === "kayak") marcoKayak.contentWindow.postMessage({ ver: nombre }, location.origin)
+    else mapa?.setView([lugar.lat, lugar.lng], 17)
+    cuadro.scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }
   function ponerAlfileres(grupos, equipo, ahora) {
     if (!mapa) return
     const L = window.L
@@ -1209,7 +1223,7 @@
         h("span", {}, h("strong", {}, `${una.cliente}, ${una.personas} pax`), h("span", { className: "ea-tenue" }, [una.hora, una.hotel ?? una.recogida, una.habitacion && `habitación ${una.habitacion}`].filter(Boolean).join(", "))),
         h("span", { className: una.estado === "no_llego" ? "ea-falla" : una.estado ? "ea-si" : "ea-tenue" }, una.estado ? `${una.estado === "subio" ? "Subió" : "No llegó"}, ${horaDe(una.marcada)}` : "Falta"))),
       h("div", { className: "ea-pie" },
-        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
+        lugar && boton("Ver en el mapa", () => verEnMapa(lugar, personas.find((una) => una.lugar === lugar).nombre), "ea-chico"),
         !lugar && personas.filter(({ enlace }) => enlace).map((persona) => h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(persona.telefono, paraGuia({ ...persona, codigo: persona.enlace })) }, `Pedirle a ${persona.nombre.trim().split(/\s+/)[0]}`))))
   }
 
@@ -1229,7 +1243,7 @@
       h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, `${tipo === "guia" ? "Guía" : "Chofer"}. ${lugar ? `${donde ? `${donde}. ` : ""}Ubicación de ${haceCuanto(lugar.en, ahora)}` : `Última señal ${momento(auto)}`}`),
         auto && !siempre && h("p", { className: "ea-aviso-fila" }, "Se conectó cuando la ubicación se veía solo en horas de tour. Falta que abra su enlace y toque Conectar para verla siempre.")),
       h("span", { className: "ea-opciones" },
-        lugar && boton("Ver en el mapa", () => verEnMapa(lugar), "ea-chico"),
+        lugar && boton("Ver en el mapa", () => verEnMapa(lugar, nombre), "ea-chico"),
         auto && !siempre && h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: porWhatsApp(uno.telefono, `Hola ${nombre.trim().split(/\s+/)[0]}. Ahora la oficina de Epic quiere ver tu ubicación siempre, también cuando no tienes tour. Si estás de acuerdo, abre tu enlace, toca Conectar y acepta: ${urlGuia(uno.codigo)}`) }, "Pedírselo")))
   }
 
@@ -1240,8 +1254,8 @@
     if (!enlace || directo.dataset.enlace === enlace) return
     directo.dataset.enlace = enlace
     const url = `${location.origin}/mapa/${enlace}`
-    directo.replaceChildren(h("h3", {}, "Mapa del kayak sin iniciar sesión"),
-      h("p", { className: "ea-tenue ea-nadie" }, "Quien tenga este enlace ve dónde van los guías. Si llega a otra persona, cámbialo y el anterior deja de abrir."),
+    directo.replaceChildren(h("h3", {}, "Mapa del kayak por enlace"),
+      h("p", { className: "ea-tenue ea-nadie" }, "Es el mismo mapa y abre sin iniciar sesión. Quien tenga este enlace ve dónde van los guías. Si llega a otra persona, cámbialo y el anterior deja de abrir."),
       h("div", { className: "ea-pie" },
         h("a", { className: "ea-boton ea-chico", target: "_blank", rel: "noreferrer", href: url }, "Abrir"),
         boton("Copiar enlace", (evento) => copiar(url, evento.currentTarget), "ea-chico"),
@@ -1266,15 +1280,15 @@
     conectados.replaceChildren(
       h("h3", {}, `Conectados: ${activos.length} de ${equipo.length}`),
       h("div", { className: "ea-pie" },
-        boton("Ver el parque", () => verZona(PARQUE), "ea-chico"),
-        boton("Ver el kayak", () => verZona(MANGLAR), "ea-chico"),
-        visibles.length > 0 && boton("Ver a todos", () => { mapa?.fitBounds(visibles.map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 17 }); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico")),
+        visibles.length > 0 && boton("Ver a todos", () => { verZona("parque"); mapa?.fitBounds(visibles.map(({ lugar }) => [lugar.lat, lugar.lng]), { padding: [60, 60], maxZoom: 17 }); lienzo.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, "ea-chico")),
       ...(activos.length ? activos.map((uno) => filaConectado(uno, ahora)) : [h("p", { className: "ea-tenue ea-nadie" }, "Ahora nadie comparte su ubicación. Envía el enlace desde la lista de abajo.")]))
     ponerAlfileres(grupos, equipo, ahora)
   }
 
   async function abrirMapa() {
-    if (!vistaMapa.children.length) vistaMapa.append(lienzo, h("div", { className: "ea-hoja" }, directo, conectados, listaGrupos, cajaEquipo))
+    const primera = !cuadro.dataset.zona
+    if (primera) verZona("kayak")
+    if (!vistaMapa.children.length) vistaMapa.append(cuadro, h("div", { className: "ea-hoja" }, directo, conectados, listaGrupos, cajaEquipo))
     clearInterval(relojMapa)
     const refrescarMapa = async () => {
       if (!vistaMapa.isConnected) return clearInterval(relojMapa)
@@ -1289,10 +1303,10 @@
     }
     relojMapa = setInterval(refrescarMapa, 15000)
     await Promise.all([refrescarMapa(), prepararMapa().catch(() => lienzo.replaceChildren(h("p", { className: "ea-vacio" }, "No se pudo cargar el mapa. La lista de grupos sí está al día.")))])
-    if (mapa && ultimoMapa) {
-      mapa.fitBounds(zonaDeAhora(ultimoMapa))
-      pintarMapa(ultimoMapa)
-    }
+    if (!mapa || !ultimoMapa) return
+    if (primera && zonaDeAhora(ultimoMapa) === "parque") verZona("parque")
+    if (primera) mapa.fitBounds(PARQUE)
+    pintarMapa(ultimoMapa)
   }
 
   // ------------------------------------------------------------- Cambios

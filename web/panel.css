@@ -215,6 +215,13 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 }
 
 .ea-mapa { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; height: 100%; min-height: 0; }
+.ea-cuadro { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.ea-cuadro .ea-lienzo, .ea-cuadro iframe { flex: 1; width: 100%; min-height: 320px; }
+.ea-cuadro iframe { border: 1px solid var(--border); border-radius: 14px; background: #f4efe4; }
+.ea-cuadro[data-zona="kayak"] .ea-lienzo, .ea-cuadro[data-zona="parque"] iframe { display: none; }
+.ea-zonas { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--muted); }
+.ea-zonas button { flex: 1; min-height: 44px; border-radius: 9px; font-weight: 700; color: var(--muted-foreground); }
+.ea-zonas button[aria-pressed="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
 .ea-lienzo { min-height: 320px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; z-index: 0; background: var(--muted); }
 .ea-lienzo .leaflet-popup-content { color: #1c1917; font-size: 14px; }
 .ea .ea-alfiler { display: grid; place-items: center; width: 44px !important; height: 44px !important; margin: -22px 0 0 -22px !important; border-radius: 50%; border: 3px solid #fff; background: #14764f; color: #fff; font-size: 14px; font-weight: 800; box-shadow: 0 3px 12px rgb(0 0 0 / .4); }
@@ -250,4 +257,4 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 .ea button.ea-chico { font-size: 13px; font-weight: 600; }
 .ea-equipo > summary { padding: 14px 16px; font-weight: 700; cursor: pointer; }
 .ea-equipo > p { padding: 0 16px 12px; font-size: 14px; }
-@media (max-width: 960px) { .ea-mapa { display: flex; flex-direction: column; overflow-y: auto; } .ea-mapa .ea-lienzo { flex: none; height: 52dvh; min-height: 300px; } .ea-mapa .ea-hoja { height: auto; overflow: visible; } }
+@media (max-width: 960px) { .ea-mapa { display: flex; flex-direction: column; overflow-y: auto; } .ea-mapa .ea-cuadro { flex: none; height: calc(100dvh - 380px); min-height: 380px; } .ea-mapa .ea-hoja { height: auto; overflow: visible; } }
