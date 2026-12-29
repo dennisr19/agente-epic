@@ -65,7 +65,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .tres { font-weight: 800; color: #1c1917; font-size: 15px; }
 .maplibregl-ctrl-group .ancho { width: auto; min-width: 46px; padding: 0 12px; }
 .con-foto .nombre { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000, 0 0 5px #000; }
-#logo { position: absolute; z-index: 2; left: 16px; top: calc(108px + env(safe-area-inset-top)); }
 @keyframes late { 50% { opacity: .35; } }
 @keyframes onda { from { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 0 rgb(20 118 79 / .55); } to { box-shadow: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 20px rgb(20 118 79 / 0); } }
 @media (min-width: 760px) { #hoja { max-height: 70%; } }
@@ -75,7 +74,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 <body>
 <div id="mapa" role="region" aria-label="Mapa del recorrido de kayak"></div>
 <div id="cruz" hidden></div>
-<a id="logo" class="mapboxgl-ctrl-logo" href="https://www.mapbox.com/" target="_blank" rel="noreferrer" aria-label="Mapbox" hidden></a>
 <div id="arriba" role="status">Abriendo</div>
 <section id="hoja">
   <h1 id="titulo">Kayak en El Cocal</h1>
@@ -146,6 +144,8 @@ let mapa = null, datos = null, siguiendo = null, editando = false, cargada = Dat
 const alfileres = new Map()
 const suelto = () => innerWidth < 760
 const margen = () => suelto() ? { top: 76, left: 22, right: 22, bottom: $("hoja").offsetHeight + 30 } : { top: 60, left: 440, right: 80, bottom: 50 }
+/** El centro de la parte del mapa que la hoja no tapa. */
+const centro = () => { const { top, left, right, bottom } = margen(); return [(left - right) / 2, (top - bottom) / 2] }
 const encuadrar = (caja, opciones) => mapa.fitBounds(caja, { padding: margen(), maxZoom: 17, pitch: tresD ? 55 : 0, ...opciones })
 const vacio = { type: "FeatureCollection", features: [] }
 const lineas = () => ({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: recorridos } })
@@ -180,7 +180,7 @@ function prepararMapa() {
       ],
     },
   })
-  mapa.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>, Overture Maps' }), "top-left")
+  mapa.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>, Overture Maps. Foto: datos de Copernicus Sentinel 2024 a 2026, modificados' }), "top-left")
   mapa.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right")
   mapa.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 17 } }), "top-right")
   mapa.addControl({
@@ -200,7 +200,7 @@ function prepararMapa() {
   for (const [texto, clase, punto] of [["Manglar", "", [-84.1757, 9.4432]], ["El Cocal", "pueblo", [-84.1733, 9.4383]], ["Boca Vieja", "pueblo", [-84.1660, 9.4362]], ["Quepos", "pueblo", [-84.1622, 9.4318]], ["Océano Pacífico", "agua", [-84.1755, 9.4358]]])
     new maplibregl.Marker({ element: nodo("div", `nombre ${clase}`, texto) }).setLngLat(punto).addTo(mapa)
   marcaSalida = new maplibregl.Marker({ element: nodo("div", "salida", nodo("span", "", "Salida de kayaks")), anchor: "bottom", offset: [0, 9] }).setLngLat(salida).addTo(mapa)
-  mapa.once("style.load", () => { listo = true; if (datos) pintar() })
+  mapa.once("style.load", prepararFoto)
   mapa.once("load", async () => {
     mapa.getSource("recorrido").setData(lineas())
     try { mapa.getSource("base").setData(await pideBase) } catch { mapa.setLayoutProperty("calles", "visibility", "visible") }
@@ -209,26 +209,29 @@ function prepararMapa() {
 }
 let marcaSalida = null
 
-/** La foto satelital de Mapbox, si el dueño puso su código. El dibujo sigue debajo y se vuelve a él con un toque. */
-let foto = false, botonFoto = null, listo = false
+/** Foto real de la zona, armada con pasadas de Sentinel-2 (scripts/foto_satelite.py). Muy de cerca se desvanece y queda el dibujo, que ahí es más nítido. */
+let foto = false, botonFoto = null
+const ESQUINAS = [[-84.194, 9.4605], [-84.142, 9.4605], [-84.142, 9.4195], [-84.194, 9.4195]]
 const recordar = (valor) => { try { return valor === undefined ? localStorage.getItem("fondo") : localStorage.setItem("fondo", valor) } catch { return null } }
-function verFoto(encendida) {
+async function verFoto(encendida) {
   foto = encendida
   botonFoto.textContent = foto ? "Dibujo" : "Foto"
-  mapa.setLayoutProperty("satelite", "visibility", foto ? "visible" : "none")
-  $("logo").hidden = !foto
   document.body.classList.toggle("con-foto", foto)
-  if (foto) avisar()
+  if (foto && !mapa.getSource("foto")) {
+    try {
+      const respuesta = await fetch("https://cdn.jsdelivr.net/gh/dennisr19/agente-epic@c24ddac712dfb819898021669d6682f571c809dd/data/foto.webp", { integrity: "sha384-ZRvWSkf00iEHG+grVh2TsjQq8HW773yXBgdNOsxQ4/Qt7j0fxnS/lics3wqJCvTz" })
+      const url = URL.createObjectURL(await respuesta.blob())
+      if (!mapa.getSource("foto")) {
+        mapa.addSource("foto", { type: "image", url, coordinates: ESQUINAS })
+        mapa.addLayer({ id: "foto", type: "raster", source: "foto", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 15.3, 1, 16.3, 0], "raster-fade-duration": 0 } }, "recorrido-borde")
+      }
+    } catch { foto = false; botonFoto.textContent = "Foto"; document.body.classList.remove("con-foto"); return }
+  }
+  if (mapa.getLayer("foto")) mapa.setLayoutProperty("foto", "visibility", foto ? "visible" : "none")
 }
-function prepararFoto(codigo) {
-  document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", crossOrigin: "anonymous", integrity: "sha384-JDtzyVYFa2AzNGCcnCo74mTOJWa214VwjwvLD20IXDI47mOJdnX7C3pdOU9i45ch", href: "https://cdn.jsdelivr.net/npm/mapbox-gl@3.37.1/dist/mapbox-gl.css" }))
-  mapa.addSource("satelite", { type: "raster", tileSize: 256, maxzoom: 18, tiles: [`https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${codigo}`],
-    attribution: '© <a href="https://www.mapbox.com/about/maps" target="_blank" rel="noreferrer">Mapbox</a> © <a href="https://www.maxar.com/" target="_blank" rel="noreferrer">Maxar</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noreferrer">Improve this map</a>' })
-  mapa.addLayer({ id: "satelite", type: "raster", source: "satelite", layout: { visibility: "none" } }, "recorrido-borde")
+function prepararFoto() {
   botonFoto = Object.assign(nodo("button", "tres ancho", ""), { type: "button", onclick: () => { verFoto(!foto); recordar(foto ? "foto" : "dibujo") } })
   mapa.addControl({ onAdd: () => nodo("div", "maplibregl-ctrl maplibregl-ctrl-group", botonFoto), onRemove() {} }, "top-right")
-  // Si Mapbox corta el servicio, queda el dibujo.
-  mapa.on("error", ({ sourceId, error }) => { if (sourceId === "satelite" && [401, 402, 403, 429].includes(error?.status) && foto) { verFoto(false); avisar("La foto satelital no está disponible ahora. Sigue el mapa dibujado.") } })
   verFoto(recordar() !== "dibujo")
 }
 
@@ -250,7 +253,7 @@ function deslizar(marca, hasta) {
 }
 function seguir(persona) {
   siguiendo = persona.nombre
-  mapa.flyTo({ center: [persona.lugar.lng, persona.lugar.lat], zoom: Math.max(mapa.getZoom(), 16.5), padding: margen(), duration: 900 })
+  mapa.flyTo({ center: [persona.lugar.lng, persona.lugar.lat], zoom: Math.max(mapa.getZoom(), 16.5), offset: centro(), duration: 900 })
   pintarGente()
 }
 function pintarGente() {
@@ -280,7 +283,6 @@ function pintar() {
     marcaSalida.setLngLat(salida)
     mapa.getSource("recorrido")?.setData(lineas())
   }
-  if (datos.satelite && !botonFoto && listo) prepararFoto(datos.satelite)
   const vivos = new Map(datos.personas.filter(({ lugar }) => lugar).map((uno) => [uno.nombre, uno]))
   for (const [nombre, marca] of alfileres) if (!vivos.has(nombre)) { cancelAnimationFrame(marca.paso); marca.remove(); alfileres.delete(nombre) }
   for (const [nombre, persona] of vivos) {
@@ -293,7 +295,7 @@ function pintar() {
       alfileres.set(nombre, marca)
     } else deslizar(marca, punto)
     marca.getElement().dataset.estado = estadoDe(persona)
-    if (siguiendo === nombre) mapa.easeTo({ center: punto, duration: 1500 })
+    if (siguiendo === nombre) mapa.easeTo({ center: punto, offset: centro(), duration: 1500 })
   }
 }
 const avisar = (texto) => { $("falla").hidden = !texto; $("falla").textContent = texto ?? "" }
@@ -331,8 +333,7 @@ function editar(si) {
   pintarGente()
   if (si) {
     siguiendo = null
-    mapa.setPadding({ top: 0, left: 0, right: 0, bottom: 0 })
-    mapa.easeTo({ center: salida, zoom: 18, pitch: 0, bearing: 0, duration: 800 })
+        mapa.easeTo({ center: salida, zoom: 18, pitch: 0, bearing: 0, duration: 800 })
   } else encuadrar(CAJA)
 }
 $("ver-kayak").onclick = () => { siguiendo = null; pintarGente(); encuadrar(CAJA) }
