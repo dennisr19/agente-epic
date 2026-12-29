@@ -277,6 +277,8 @@
       bloque(respuesta),
       respuesta.bloques?.map(bloque),
       respuesta.propuesta && propuesta(respuesta.propuesta),
+      respuesta.eliminar && eliminarEnChat(respuesta.eliminar),
+      respuesta.irAEliminar && h("div", { className: "ea-opciones" }, boton("Buscarla en Eliminar", () => mostrar("eliminar"))),
       respuesta.aviso && h("p", {}, respuesta.aviso),
       respuesta.opciones?.length > 0 && h("div", { className: "ea-opciones" }, respuesta.opciones.map((opcion) => boton(opcion, () => enviar(opcion), "ea-chico"))),
       respuesta.copiar && h("div", { className: "ea-propuesta" },
@@ -863,6 +865,69 @@
     pintar()
   }
 
+  // ------------------------------------------------------------ Eliminar
+
+  const vistaEliminar = h("div", { className: "ea-hoja" })
+  const MAXIMO_VISIBLES = 25
+  let buscada = ""
+  const datosReserva = (una) => [
+    h("strong", {}, `${una.cliente}, ${una.personas} pax`),
+    h("p", {}, [una.tour ?? "Sin tour", `${fechaLarga(una.fecha)} de ${una.fecha.slice(0, 4)}`, una.hora ?? "sin hora"].join(", ")),
+    h("p", { className: "ea-tenue" }, [una.codigo, una.hotel, una.cancelada && "cancelada"].filter(Boolean).join(", ")),
+  ]
+
+  /** Dos toques: el primero muestra qué pasa al eliminarla, el segundo la elimina. */
+  function filaEliminar(una, alTerminar) {
+    const confirmar = h("div", { className: "ea-pie", hidden: true },
+      h("div", { className: "ea-pregunta" }, h("strong", {}, `¿Eliminar ${una.codigo}, ${una.cliente}?`), una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso))),
+      accion("Sí, eliminar", "eliminar", () => ({ reserva: una.id }), alTerminar, "ea-peligro"),
+      boton("No", () => { confirmar.hidden = true; abrir.hidden = false; abrir.focus() }))
+    const abrir = boton("Eliminar", () => { confirmar.hidden = false; abrir.hidden = true; confirmar.scrollIntoView({ block: "nearest" }) }, "ea-chico")
+    abrir.setAttribute("aria-label", `Eliminar ${una.codigo}, ${una.cliente}`)
+    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" }, h("div", {}, datosReserva(una)), abrir), confirmar)
+  }
+
+  function pintarEliminar({ reservas, eliminadas, texto }) {
+    if (texto) buscada = ""
+    const lista = h("div", {})
+    const pintar = () => {
+      const palabras = plano(buscada).split(/\s+/).filter(Boolean)
+      const filas = reservas.filter((una) => {
+        const todo = plano([una.cliente, una.codigo, una.hotel, una.tour, una.fecha, fechaLarga(una.fecha)].join(" "))
+        return palabras.every((palabra) => todo.includes(palabra))
+      })
+      lista.replaceChildren(...filas.slice(0, MAXIMO_VISIBLES).map((una) => filaEliminar(una, pintarEliminar)))
+      if (!filas.length) lista.append(h("p", { className: "ea-vacio" }, "No hay reservas con esa búsqueda."))
+      if (filas.length > MAXIMO_VISIBLES) lista.append(h("p", { className: "ea-tenue ea-resto" }, `Hay ${filas.length}. Escribe el cliente, el código o la fecha para encontrar la tuya.`))
+    }
+    vistaEliminar.replaceChildren(
+      ...(texto ? [h("p", { className: "ea-tarjeta ea-listo", role: "status" }, texto)] : []),
+      seccion("Eliminar una reserva", "Sale de Epic, de los reportes y de las cuentas. Si el cliente canceló, mejor cancélala, así queda en el historial.",
+        h("div", { className: "ea-pie" }, h("input", { type: "search", value: buscada, placeholder: "Buscar cliente, código, hotel o fecha", "aria-label": "Buscar la reserva que quieres eliminar", oninput: (evento) => { buscada = evento.target.value; pintar() } })),
+        lista),
+      seccion("Eliminadas", eliminadas.length ? "Se pueden recuperar durante 30 días. Después se borran para siempre." : "Cuando elimines una, queda aquí 30 días por si la quieres recuperar.",
+        eliminadas.map((una) => h("div", { className: "ea-linea" },
+          h("div", {}, datosReserva(una), h("p", { className: "ea-tenue" }, `La eliminó ${una.usuario}, ${momento(una.eliminada)}. Se puede recuperar hasta el ${fechaLarga(una.hasta)}.`)),
+          accion("Recuperar", "eliminar", () => ({ reserva: una.id, recuperar: true }), pintarEliminar, "ea-chico")))),
+    )
+    pintar()
+  }
+
+  /** En el chat: las mismas filas, con la misma confirmación. */
+  function eliminarEnChat(ids) {
+    const caja = h("div", { className: "ea-propuesta" }, h("p", { className: "ea-cambio ea-pensando" }, "Buscando la reserva…"))
+    pedir("eliminar").then(({ reservas }) => {
+      caja.replaceChildren(...reservas.filter(({ id }) => ids.includes(id)).map((una) => {
+        const fila = filaEliminar(una, ({ texto }) => {
+          fila.replaceWith(h("div", { className: "ea-linea" }, h("p", { role: "status" }, texto), boton("Ver eliminadas", () => mostrar("eliminar"), "ea-chico")))
+          conversacion.push({ rol: "agente", texto })
+        })
+        return fila
+      }))
+    }).catch((error) => caja.replaceChildren(h("p", { className: "ea-cambio ea-falla" }, error.message)))
+    return caja
+  }
+
   // ------------------------------------------------------------- Hoteles
 
   const vistaHoteles = h("div", { className: "ea-hoja" })
@@ -1192,7 +1257,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], eliminar: ["Eliminar", vistaEliminar], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -1204,6 +1269,7 @@
     if (clave === "entradas") cargarEntradas()
     if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
     if (clave === "ingresadas") abrirVista(vistaIngresadas, "ingresadas", pintarIngresadas)
+    if (clave === "eliminar") abrirVista(vistaEliminar, "eliminar", pintarEliminar)
     if (clave === "mapa") abrirMapa()
     if (clave === "hoteles") abrirVista(vistaHoteles, "hoteles", pintarHoteles)
   }
@@ -1241,7 +1307,7 @@
     cargarCorreos()
     // Los correos del agente traen aquí directo.
     const enlace = new URLSearchParams(location.search)
-    const vista = ["mapa", "ingresadas", "hoteles", "entradas", "control"].find((clave) => enlace.has(clave))
+    const vista = ["mapa", "ingresadas", "hoteles", "entradas", "control", "eliminar"].find((clave) => enlace.has(clave))
     if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
     else if (enlace.has("reparto")) abrirReparto()
     else if (vista) mostrar(vista)

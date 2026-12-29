@@ -12,8 +12,10 @@ export function d1(base) {
   const batch = async (sentencias) => {
     base.exec("BEGIN")
     try {
-      for (const sentencia of sentencias) await sentencia.run()
+      const pasos = []
+      for (const sentencia of sentencias) pasos.push({ meta: { changes: Number((await sentencia.run()).changes) } })
       base.exec("COMMIT")
+      return pasos
     } catch (error) {
       base.exec("ROLLBACK")
       throw error

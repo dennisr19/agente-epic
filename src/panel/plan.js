@@ -18,7 +18,7 @@ const catalogo = { type: ["string", "null"], enum: ["tour", "guia", "chofer", "h
 export const ESQUEMA = {
   type: "object",
   properties: {
-    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "whatsapp", "cambiar", "consultar", "responder"] },
+    intencion: { type: "string", enum: ["buscar_reservas", "ver_catalogo", "resumen", "ranking", "deuda", "cierre", "operacion", "whatsapp", "cambiar", "eliminar", "consultar", "responder"] },
     mensaje: texto,
     filtro,
     catalogo,
@@ -79,13 +79,14 @@ intencion:
 - operacion: preparar, armar, repartir, ver o escribir la operación de un día, o asignar guías a todas las salidas de un día sin decir quién. Pon la fecha en desde; si no dicen el día, mañana. Si ya se la dieron y la piden de otra forma (más corta, por guía, en inglés, solo una parte), es consultar.
 - whatsapp: mandarle, enviarle o pasarle por WhatsApp a quien escribe la operación o el resumen de un día ("mándame", "envíame", "a mi WhatsApp"). Pon la fecha en desde; si no dicen el día, mañana. Si es para los guías, es operacion.
 - cambiar: crear o modificar cualquier dato. Usa cambios.
+- eliminar: borrar o eliminar reservas del sistema. Usa filtro para decir cuáles, y desde y hasta ahí mismo. Si dicen cancelar, es cambiar.
 - consultar: todo lo demás que se responde escribiendo. Preguntas abiertas o que comparan datos, opiniones, ideas, sugerencias, resúmenes, traducciones, redactar un mensaje, dudas sobre qué sabes hacer, quejas sobre tu respuesta anterior o seguir con ella de otra manera. Pon desde y hasta con los días de los que hablan; null si no hay período. Si dudas entre responder y consultar, es consultar. Otro asistente escribe la respuesta: no pongas mensaje.
 - responder: solo para preguntar el dato que falta antes de hacer un cambio. Escribe mensaje, corto y en español. Nunca digas que hiciste un cambio.
 
 cambios[].accion:
 - crear_reserva: campos con los datos dados. Un mensaje pegado de un cliente u hotel que pide un tour también es crear_reserva. No inventes los datos que faltan: déjalos fuera.
 - cambiar_reservas: filtro dice cuáles y campos lo nuevo. Cancelar es campo estado con valor cancelled; reactivar, confirmed. Asignar un guía o chofer es campo guia o chofer. Quitar un dato es valor null.
-- crear_registro y cambiar_registro: catalogo, nombre actual y campos. Desactivar es campo activo con valor no. No se borra nada: si piden borrar, cancela la reserva o desactiva el registro.
+- crear_registro y cambiar_registro: catalogo, nombre actual y campos. Desactivar es campo activo con valor no. Un registro no se borra: si lo piden, se desactiva.
 - marcar_pago: anotar que ya se le pagó a un guía o la comisión de un agente. catalogo, nombre, filtro con desde, hasta o codigos, y campos [{"campo":"pagado","valor":"si"}] o "no".
 - regla_pago: cuánto gana un guía o un agente. catalogo, nombre (null si vale para todos) y campos modo ("salida", "persona" o "porcentaje"), valor (número) y tour si lo dicen.
 

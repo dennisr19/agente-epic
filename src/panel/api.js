@@ -6,6 +6,7 @@ import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { administrarEnlace, ajustar, descartar, escribirCliente, esperanRespuesta, resolverSolicitud, responderPedido, verControl, verHoteles } from "./control.js"
 import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
 import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
+import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "./eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
 import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
@@ -15,7 +16,7 @@ import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
 import { consultar } from "./consulta.js"
 import { planear } from "./plan.js"
-import { buscarReservas, leerReservas, tablaReservas } from "./reservas.js"
+import { buscarReservas, filtroUtil, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
 
 const FILAS_VISIBLES = 60
@@ -84,6 +85,13 @@ export async function ejecutar(env, catalogos, plan, usuario, ahora, nombre, con
         texto: `${filas.length} ${filas.length === 1 ? "reserva" : "reservas"}, ${personas} ${personas === 1 ? "pasajero" : "pasajeros"}.${visibles.length < filas.length ? ` Te muestro las ${FILAS_VISIBLES} más recientes.` : ""}`,
         tabla: tablaReservas(catalogos, visibles),
       }
+    }
+    case "eliminar": {
+      const filtro = filtroUtil({ estado: "todas", ...filtroUtil(plan.filtro) })
+      if (Object.keys(filtro).length < 2) return { texto: "¿Cuál reserva quieres eliminar? Dime el código o el cliente.", irAEliminar: true }
+      const filas = await buscarReservas(env, catalogos, filtro)
+      if (!filas.length) return { texto: "No hay reservas así en Epic." }
+      return { texto: filas.length === 1 ? "¿La elimino? Confírmalo aquí." : "Encontré varias. Elimina solo la que quieras.", eliminar: filas.slice(-20).map(({ id }) => id) }
     }
     case "ver_catalogo":
       return verCatalogo(catalogos, plan)
@@ -220,9 +228,16 @@ const rutas = {
     if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño cambia los enlaces.")
     return { ...(await cambiarEquipo(env, cuerpo, ahora)), dueno: true }
   },
+  "GET eliminar": ({ env, catalogos, ahora }) => verEliminar(env, catalogos, ahora),
+  async "POST eliminar"({ env, catalogos, usuario, ahora, cuerpo }) {
+    const { texto } = cuerpo.recuperar ? await recuperarReserva(env, cuerpo, ahora) : await eliminarReserva(env, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return { texto, ...(await verEliminar(env, catalogos, ahora)) }
+  },
   "GET ingresadas": ({ env }) => verIngresadas(env),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {
+    await vaciarEliminadas(env, ahora)
     const manana = sumarDias(enCostaRica(ahora).fecha, 1)
     const [hoy, filas, { autorizada, envios }, hoteles] = await Promise.all([
       resumen(env, catalogos, {}, ahora),

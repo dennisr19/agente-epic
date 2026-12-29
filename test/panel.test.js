@@ -5,6 +5,7 @@ import { atender, ejecutar } from "../src/panel/api.js"
 import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
 import { completarPagos } from "../src/panel/cuentas.js"
+import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "../src/panel/eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "../src/panel/entradas.js"
 import { autorizarOperacion, guardarOperacion, verOperacion } from "../src/panel/operacion.js"
 import { normalizarHora } from "../src/panel/valores.js"
@@ -343,4 +344,50 @@ test("lo que se pide de otra forma o para otra persona lo escribe el modelo", as
   assert.equal(await pedir(["la operación", "Operación del 12/01/2027", "ahora solo los de Ana"], "operacion"), "Texto escrito")
   assert.equal(await pedir(["escríbele un mensaje a Jorge con lo que tiene"], "whatsapp"), "Texto escrito")
   assert.match(await pedir(["escríbeme la operación"], "operacion"), /^Operación del 12\/01\/2027/)
+})
+
+test("una reserva eliminada sale de Epic, se recupera completa y a los 30 días se borra", async () => {
+  const antes = una("f1")
+  base.exec("INSERT INTO reservation_tickets VALUES ('p1', 'f1', 'X1', 'Uno', 'adulto'), ('p2', 'f2', 'X2', 'Dos', 'adulto'); INSERT INTO reservation_meals VALUES ('m1', 'f1', 'op', 2)")
+  const cuantos = (tabla, donde = "1") => base.prepare(`SELECT count(*) AS n FROM ${tabla} WHERE ${donde}`).get().n
+  const total = cuantos("reservations")
+  await eliminarReserva(env, { reserva: "f1" }, YO, AHORA)
+  assert.equal(una("f1"), undefined)
+  assert.deepEqual([cuantos("reservations"), cuantos("reservation_tickets"), cuantos("reservation_meals")], [total - 1, 1, 0])
+  await assert.rejects(eliminarReserva(env, { reserva: "f1" }, YO, AHORA), /ya no está/)
+  const { eliminadas, reservas } = await verEliminar(env, catalogos, AHORA)
+  assert.deepEqual([eliminadas[0].codigo, eliminadas[0].usuario, eliminadas[0].hasta], [antes.code, YO, "2027-02-09"])
+  assert.ok(reservas.every(({ id }) => id !== "f1"))
+
+  await recuperarReserva(env, { reserva: "f1" }, AHORA + 5)
+  assert.deepEqual({ ...una("f1") }, { ...antes, updated_at: AHORA + 5 })
+  assert.deepEqual([cuantos("reservation_tickets"), cuantos("reservation_meals"), cuantos("agente_eliminadas")], [2, 1, 0])
+
+  await eliminarReserva(env, { reserva: "f1" }, YO, AHORA)
+  reserva("nueva", antes.code, "2027-01-20", "07:30", "Otra", 2)
+  assert.match((await recuperarReserva(env, { reserva: "f1" }, AHORA)).texto, /Recuperada con el código T\d+, porque/)
+  assert.equal(una("nueva").code, antes.code)
+
+  await eliminarReserva(env, { reserva: "f1" }, YO, AHORA)
+  base.exec("INSERT INTO agente_entradas (reserva_id, pasaporte) VALUES ('f1', 'X1'), ('f2', 'X2')")
+  await vaciarEliminadas(env, AHORA + 29 * 86_400_000)
+  assert.equal(cuantos("agente_eliminadas"), 1)
+  await vaciarEliminadas(env, AHORA + 31 * 86_400_000)
+  assert.deepEqual([cuantos("agente_eliminadas"), cuantos("agente_entradas")], [0, 1])
+  await assert.rejects(recuperarReserva(env, { reserva: "f1" }, AHORA), /ya no se puede recuperar/)
+})
+
+test("si alguien cambia la reserva mientras se elimina, no se borra nada", async () => {
+  const lote = env.DB.batch
+  env.DB.batch = (pasos) => { base.exec("UPDATE reservations SET people = 9, updated_at = 77 WHERE id = 'f1'"); return lote.call(env.DB, pasos) }
+  await assert.rejects(eliminarReserva(env, { reserva: "f1" }, YO, AHORA), /Alguien cambió/)
+  assert.equal(una("f1").people, 9)
+  assert.equal(base.prepare("SELECT count(*) AS n FROM agente_eliminadas").get().n, 0)
+})
+
+test("en el chat, eliminar solo enseña las reservas y pide confirmar", async () => {
+  const pedir = (filtro) => ejecutar(env, catalogos, { intencion: "eliminar", filtro }, YO, AHORA, "Yo", [])
+  assert.deepEqual((await pedir({ codigos: ["9"] })).eliminar, ["f1"])
+  assert.equal((await pedir({ cliente: "", codigos: [] })).irAEliminar, true)
+  assert.ok(una("f1"))
 })

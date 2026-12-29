@@ -10,6 +10,7 @@ CREATE TABLE drivers (${CATALOGO}, phone TEXT, license TEXT);
 CREATE TABLE hotels (${CATALOGO}, phone TEXT, address TEXT, email TEXT);
 CREATE TABLE agents (${CATALOGO}, phone TEXT, company TEXT, email TEXT);
 CREATE TABLE reservation_tickets (id TEXT PRIMARY KEY, reservation_id TEXT, passport TEXT, name TEXT, kind TEXT);
+CREATE TABLE reservation_meals (id TEXT PRIMARY KEY, reservation_id TEXT, meal_option_id TEXT, quantity INTEGER);
 CREATE TABLE meal_options (${CATALOGO});
 CREATE TABLE "user" (id TEXT PRIMARY KEY, name TEXT, email TEXT, organization_id TEXT);
 CREATE TABLE reservations (id TEXT PRIMARY KEY, organization_id TEXT, code TEXT, date TEXT, time TEXT,
