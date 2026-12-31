@@ -24,6 +24,21 @@ const NOMBRES_WEB = {
   "Cataratas Nauyaca": "Nauyaca Waterfalls Tour",
   "Caminata Nocturna": "Nocturno en Sukia",
   "Tour de Kayak de Mar": "Sea Kayaking Tour",
+  // Los nombres de la página desde diciembre de 2026.
+  "Manuel Antonio National Park Guided Tour": "Manuel Antonio",
+  "Rainmaker Park Nature Hike": "Rainmaker",
+  "Isla Damas Mangrove Boat Tour": "Bote al Manglar Día",
+  "Damas Mangroves Night Tour": "Bote Nocturno al Manglar",
+  "Mangroves Kayak Tour": "Kayak al Manglar",
+  "Nauyaca Waterfalls Day Tour": "Nauyaca Waterfalls Tour",
+  "Manuel Antonio Night Walk": "Nocturno en Sukia",
+  "Tour Guiado del Parque Nacional Manuel Antonio": "Manuel Antonio",
+  "Caminata por el Parque Rainmaker": "Rainmaker",
+  "Tour en Bote por los Manglares de Isla Damas": "Bote al Manglar Día",
+  "Tour Nocturno por los Manglares de Damas": "Bote Nocturno al Manglar",
+  "Tour en Kayak por los Manglares de Damas": "Kayak al Manglar",
+  "Tour de Día a las Cataratas Nauyaca": "Nauyaca Waterfalls Tour",
+  "Caminata Nocturna en Manuel Antonio": "Nocturno en Sukia",
 }
 const alias = new Map(
   Object.entries(NOMBRES_WEB).map(([web, epic]) => [simplificar(web), simplificar(epic)]),

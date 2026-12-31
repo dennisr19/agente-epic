@@ -186,6 +186,12 @@ test("la misma solicitud enviada dos veces no duplica la reserva", async () => {
   assert.deepEqual([correo("d1").estado, correo("d2").estado].sort(), ["reservado", "revisar"])
 })
 
+test("reconoce los tours con los nombres nuevos de la página", async () => {
+  recibir("n1", { ...completa, tours: ["Manuel Antonio National Park Guided Tour"] })
+  await trabajar(env, TARDE)
+  assert.equal(base.prepare("SELECT tour_id FROM reservations WHERE id LIKE 'res_agente_%'").get().tour_id, "t1")
+})
+
 test("la publicidad y las respuestas se descartan sin avisar", async () => {
   recibir("e1", { ...completa, tipo: "publicidad" })
   recibir("e2", completa, { asunto: "Re: New reservation request — Jane" })
