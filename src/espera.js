@@ -14,6 +14,10 @@ const deNoche = (ahora) => {
 }
 const unicos = (valores) => [...new Set(valores.filter(Boolean))]
 
+/** Lo que escribió con sus palabras, en español. Un formulario sin comentarios no dice nada más. */
+const escritoDe = ({ asunto, cuerpo, datos }) =>
+  datos.respuesta || !/^\s*new reservation/i.test(asunto) || /^(comments?|message|notes?|comentarios?|mensaje|notas?)\b/im.test(cuerpo) ? (datos.traduccion ?? datos.respuesta) : null
+
 /** Los clientes a los que nadie de Epic les ha respondido, el que más espera primero. Varias solicitudes de una persona son un solo cliente. */
 export async function clientesEsperando(env, ahora) {
   const { results } = await env.DB.prepare(
@@ -33,8 +37,8 @@ export async function clientesEsperando(env, ahora) {
     return {
       id: filas.at(-1).id, ids: filas.map(({ id }) => id), filas, correo: clave.includes("@") ? clave : null,
       cliente: dato("cliente") ?? (clave.includes("@") ? clave : filas[0].asunto), telefono: dato("telefono"), hotel: dato("hotel"), personas: dato("personas"),
-      tours: unicos(filas.flatMap(({ datos }) => datos.tours ?? [])), fechas: unicos(filas.map(({ datos }) => datos.fecha)).sort(),
-      escribio: filas.map(({ datos }) => datos.respuesta).findLast(Boolean) ?? null,
+      tours: unicos(filas.flatMap(({ datos }) => datos.tours ?? [])), fechas: unicos(filas.flatMap(({ datos }) => datos.pedidos?.map(({ fecha }) => fecha) ?? [datos.fecha])).sort(),
+      escribio: filas.map(escritoDe).findLast(Boolean) ?? null,
       desde: filas[0].recibido_en, avisos: Math.max(...filas.map(({ avisos }) => avisos)), sono: Math.max(...filas.map(({ sono_en }) => sono_en ?? 0)) || null,
       nuevo: filas.some(({ avisos }) => !avisos),
     }
@@ -49,6 +53,13 @@ export const marcarAtendido = (env, ids, quien, hasta, ahora) =>
   )
     .bind(ahora, quien, JSON.stringify(ids), hasta)
     .run()
+
+/** Si alguien de Epic le escribió a este cliente después de ese momento. */
+export async function yaLeEscribieron(env, correo, desde) {
+  const gmail = await abrirGmail(env)
+  const { messages } = await gmail(`/messages?${new URLSearchParams({ q: `to:${correo} -in:drafts after:${Math.floor(desde / 1000)}`, maxResults: "1" })}`)
+  return Boolean(messages?.length)
+}
 
 /** Busca en Gmail si alguien del equipo ya le escribió a cada cliente. Devuelve si encontró alguna respuesta. */
 async function buscarRespuestas(env, grupos, ahora) {

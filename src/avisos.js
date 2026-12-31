@@ -1,4 +1,4 @@
-import { porPreguntar, SOLICITUDES } from "./clientes.js"
+import { SOLICITUDES } from "./clientes.js"
 import { escaparHtml } from "./texto.js"
 
 export async function enviarCorreo(env, { asunto, html, clave, para = env.CORREO_DUENO, responderA }) {
@@ -44,9 +44,9 @@ export async function avisarPendientes(env, ahora) {
         `<p>El agente no la registró. ${escaparHtml(correo.motivo)}</p>`,
         `<ul>${filas.map(([nombre, valor]) => `<li><b>${nombre}:</b> ${escaparHtml(valor)}</li>`).join("")}</ul>`,
         correo.enviada_en
-          ? "<p>Ya le pregunté al cliente por correo. Si responde con lo que falta, la reserva se crea sola.</p>"
-          : porPreguntar(correo, ahora)
-            ? `<p><a href="${escaparHtml(env.PANEL)}?control"><b>Preguntarle al cliente desde Epic</b></a></p>`
+          ? "<p>Ya se le escribió al cliente. Si confirma con todo claro, la reserva se crea sola.</p>"
+          : datos.correo
+            ? `<p><a href="${escaparHtml(env.PANEL)}?control=${encodeURIComponent(correo.id)}"><b>Ver la respuesta lista y enviarla desde Epic</b></a></p>`
             : "",
         `<p><a href="https://mail.google.com/mail/#all/${encodeURIComponent(correo.id)}">Abrir el correo original</a></p>`,
       ].join(""),

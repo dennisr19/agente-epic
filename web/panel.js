@@ -778,32 +778,73 @@
   }
 
   function filaSolicitud(una) {
-    const texto = una.pregunta && h("textarea", { rows: 9, "aria-label": `Correo para ${una.cliente}` })
-    if (texto) texto.value = una.pregunta
-    const situacion = una.respondida ? "Ya respondió" : una.preguntada ? `Se le preguntó el ${momento(una.preguntada)}` : una.motivo
+    const situacion = una.respondida ? "Ya respondió" : una.preguntada ? `${una.quien === "agente" ? "El agente le escribió" : "Se le escribió"} el ${momento(una.preguntada)}` : una.motivo
     return h("details", { className: "ea-envio" },
       h("summary", {}, h("span", {}, h("strong", {}, una.cliente), h("span", { className: "ea-tenue" }, ` ${[una.tours.join(", "), una.fecha && fechaLarga(una.fecha), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")}`)), h("span", { className: "ea-tenue" }, situacion)),
       una.preguntada && una.motivo && h("p", {}, una.motivo),
-      texto && h("div", { className: "ea-redaccion" }, h("p", { className: "ea-tenue" }, `Este correo le llega a ${una.correo}. Puedes cambiarlo. Si responde con lo que falta, la reserva se crea sola.`), texto),
+      una.escrito && h("p", { className: "ea-escrito" }, una.escrito),
       h("div", { className: "ea-pie" },
-        texto && accion("Preguntar al cliente", "preguntar", () => ({ id: una.id, texto: texto.value }), pintarControl, "ea-fuerte"),
         boton("Pasar al chat", () => alChat(una.texto)),
         accion("Ya está atendida", "descartar", () => ({ id: una.id }), pintarControl)))
   }
 
+  /** La respuesta lista: arriba en español para entenderla y cambiarla, abajo lo que recibe el cliente. */
+  function redaccionPara({ correo, cliente, respuesta }) {
+    const campo = (nombre, valor) => {
+      const area = h("textarea", { "aria-label": `${nombre}, ${cliente}` })
+      area.value = valor
+      const crecer = () => { area.style.height = "auto"; area.style.height = `${area.scrollHeight + 2}px` }
+      area.addEventListener("input", crecer)
+      return { area, crecer, nodo: h("label", {}, h("strong", {}, nombre), area) }
+    }
+    const ajeno = respuesta.idioma !== "es"
+    const espanol = campo(ajeno ? "En español, para que lo entiendas" : "Tu respuesta", respuesta.es)
+    const suyo = ajeno && campo("Lo que recibe, en inglés", respuesta.texto)
+    let traducido = respuesta.es
+    const [enviar, falla] = accion("Enviar", "preguntar", () => ({ id: respuesta.id, texto: (suyo ?? espanol).area.value, es: espanol.area.value }), pintarControl, "ea-fuerte")
+    const pasar = ajeno && boton("Pasar mi cambio al inglés", async () => {
+      pasar.disabled = true
+      falla.textContent = "Traduciendo…"
+      try {
+        const listo = await pedir("traducir", { id: respuesta.id, es: espanol.area.value })
+        if (listo.aviso) throw new Error(listo.aviso)
+        suyo.area.value = listo.texto
+        traducido = espanol.area.value
+        suyo.crecer()
+        falla.textContent = ""
+        revisar()
+      } catch (error) {
+        falla.textContent = error.message
+      }
+      pasar.disabled = false
+    }, "ea-fuerte")
+    // Sin traducir el cambio, el cliente recibiría algo distinto de lo que se lee en español.
+    const revisar = () => {
+      const cambio = ajeno && espanol.area.value !== traducido
+      enviar.hidden = cambio
+      if (pasar) pasar.hidden = !cambio
+    }
+    espanol.area.addEventListener("input", revisar)
+    revisar()
+    const nodo = h("div", { className: "ea-redaccion", hidden: true },
+      respuesta.porque.length ? h("div", { className: "ea-antes" }, h("strong", {}, "Antes de enviarla, revisa:"), h("ul", {}, respuesta.porque.map((uno) => h("li", {}, uno)))) : h("p", { className: "ea-tenue" }, "Todo sale de Epic y de la página: precios, horas y lo que incluye."),
+      espanol.nodo, suyo && suyo.nodo,
+      h("p", { className: "ea-tenue" }, `Le llega a ${correo}. Si confirma con todo claro, la reserva se crea sola.`),
+      h("div", { className: "ea-pie" }, pasar, enviar, falla))
+    return { nodo, abrir() { nodo.hidden = !nodo.hidden; if (!nodo.hidden) for (const uno of [espanol, suyo]) uno && uno.crecer() } }
+  }
+
   /** Un cliente al que nadie le ha respondido, con lo que pidió y por dónde contestarle. */
   function filaCliente(una) {
-    const texto = una.pregunta && h("textarea", { rows: 9, "aria-label": `Correo para ${una.cliente}` })
-    if (texto) texto.value = una.pregunta.texto
-    const redaccion = texto && h("div", { className: "ea-redaccion", hidden: true }, h("p", { className: "ea-tenue" }, `Este correo le llega a ${una.correo}. Puedes cambiarlo.`), texto, h("div", { className: "ea-pie" }, accion("Enviar", "preguntar", () => ({ id: una.pregunta.id, texto: texto.value }), pintarControl, "ea-fuerte")))
+    const redaccion = una.respuesta && redaccionPara(una)
     const abrir = (nombre, href, clase = "") => h("a", { className: `ea-boton ${clase}`, href, target: "_blank", rel: "noopener" }, nombre)
     return h("div", { className: "ea-pedido", "data-cliente": una.ids.join(" ") }, h("div", { className: "ea-linea" },
       h("div", {}, avisado(una.desde, una.sono, una.avisos), h("strong", {}, una.cliente),
         h("p", {}, [una.tours.join(", "), una.fechas.map(fechaLarga).join(" o "), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")),
         una.escribio && h("p", { className: "ea-mensaje" }, una.escribio),
         h("p", { className: "ea-tenue" }, [una.hotel, una.telefono, una.correo].filter(Boolean).join(", ")), una.motivos.filter(Boolean).map((motivo) => h("p", { className: "ea-aviso" }, motivo))),
-      h("span", { className: "ea-opciones" }, una.whatsapp && abrir("WhatsApp", `https://wa.me/${una.whatsapp}`, "ea-fuerte"), abrir("Abrir el correo", `https://mail.google.com/mail/#all/${una.id}`),
-        redaccion && boton("Preguntar lo que falta", () => { redaccion.hidden = false; texto.focus() }), boton("Pasar al chat", () => alChat(una.texto)), accion("Ya le respondí", "atender", () => ({ id: una.id }), pintarControl))), redaccion)
+      h("span", { className: "ea-opciones" }, redaccion && boton("Ver la respuesta", redaccion.abrir, "ea-fuerte"), una.whatsapp && abrir("WhatsApp", `https://wa.me/${una.whatsapp}`), abrir("Abrir el correo", `https://mail.google.com/mail/#all/${una.id}`),
+        boton("Pasar al chat", () => alChat(una.texto)), accion("Ya le respondí", "atender", () => ({ id: una.id }), pintarControl))), redaccion && redaccion.nodo)
   }
   let clientePorMostrar = new URLSearchParams(location.search).get("control")
 
@@ -811,16 +852,16 @@
     vistaControl.replaceChildren(
       ...(gmail.falla ? [h("section", { className: "ea-tarjeta ea-seccion" }, h("header", {}, h("h2", { className: "ea-falla" }, "Epic no puede leer Gmail"), h("p", {}, `Falla desde el ${momento(gmail.falla.desde)}. Lo que pidan por la página no entra hasta que se vuelva a conectar. Revisa el correo a mano.`)))] : []),
       seccion(esperan.length ? `Clientes sin responder: ${esperan.length}` : "Clientes sin responder", esperan.length ? "El que más espera va primero. Suena en tu teléfono hasta que alguien le responda. Si contestas por correo, sale solo de esta lista." : "Todos los clientes tienen respuesta.",
-        esperan.map(filaCliente)),
+        esperan.map(filaCliente),
+        h("div", { className: "ea-linea" },
+          h("p", {}, solo ? "Respuestas automáticas encendidas: el agente contesta solo cuando conoce el tour, el precio y la hora. Lo dudoso te lo deja aquí." : "Respuestas automáticas apagadas: nada le llega a un cliente hasta que toques Enviar."),
+          dueno && h("span", {}, accion(solo ? "Apagar respuestas automáticas" : "Encender respuestas automáticas", "ajuste", () => solo || confirm("Desde ahora el agente les va a contestar solo a los clientes nuevos, sin que veas el correo antes. ¿Encender?") ? { solo: !solo } : null, pintarControl)))),
       seccion("Reservas por corregir", problemas.length ? "Toca Corregir y el chat abre con la frase lista." : "Todo está en orden en las reservas próximas.",
         problemas.map((uno) => h("div", { className: "ea-linea" },
           h("div", {}, h("strong", {}, `${uno.codigo}, ${uno.cliente}`), h("p", { className: "ea-tenue" }, `${uno.tour}, ${fechaLarga(uno.fecha)}${uno.hora ? `, ${uno.hora}` : ""}`), h("p", {}, uno.texto)),
           boton("Corregir", () => alChat(uno.pedir), "ea-chico")))),
       seccion("Ya respondidas, sin registrar en Epic", solicitudes.length ? "Les falta un dato o necesitan que alguien decida." : "No queda ninguna por registrar.",
-        solicitudes.map(filaSolicitud),
-        h("div", { className: "ea-linea" },
-          h("p", {}, solo ? "El agente le pregunta solo a cada cliente nuevo cuando falta un dato." : "El agente espera a que toques Preguntar al cliente."),
-          dueno && h("span", {}, accion(solo ? "Dejar de preguntar solo" : "Que pregunte solo", "ajuste", () => ({ solo: !solo }), pintarControl)))),
+        solicitudes.map(filaSolicitud)),
       seccion("Cierre de la semana pasada", null, h("div", { className: "ea-suyo ea-cierre" }, bloque(semana))),
     )
     if (clientePorMostrar) vistaControl.querySelector(`[data-cliente~="${CSS.escape(clientePorMostrar)}"]`)?.scrollIntoView({ block: "center" })

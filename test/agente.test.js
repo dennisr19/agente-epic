@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { beforeEach, test } from "node:test"
-import { loNuevo, preguntar, redactar } from "../src/clientes.js"
+import { loNuevo, preguntar } from "../src/clientes.js"
+import { clientesEsperando } from "../src/espera.js"
+import { fuentes, prepararRespuesta } from "../src/responder.js"
 import { trabajar } from "../src/index.js"
 import { autorizarEnvios, marcarAbierto, verEnvios } from "../src/operacion.js"
 import { numeroWhatsApp, sinDocumentos } from "../src/texto.js"
@@ -67,6 +69,7 @@ beforeEach(() => {
   base.exec(readFileSync(new URL("../migrations/0013_avisos_hotel.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0014_enlace_general.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0015_clientes_esperando.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0016_respuestas.sql", import.meta.url), "utf8"))
   base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
   base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {
@@ -380,11 +383,15 @@ test("quita tarjetas y pasaportes, pero no teléfonos ni fechas", () => {
   assert.match(limpio, /\+1 555 010 2000, 2027-01-20 07:30/)
 })
 
-const activar = () => base.prepare("INSERT INTO agente_ajustes VALUES ('preguntar_solo', 'si', 'dueno', ?)").run(TARDE - 1000)
-const salidas = (hora, veces) => {
+const activar = () => base.prepare("INSERT INTO agente_ajustes VALUES ('responder_solo', 'si', 'dueno', ?)").run(TARDE - 1000)
+const salidas = (hora, veces, tour = "t1") => {
   for (let i = 0; i < veces; i++)
-    base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, status) VALUES (?, 'o', ?, '2026-02-01', ?, 'Antes', 2, 't1', 'confirmed')").run(`h${hora}${i}`, `H${hora}${i}`, hora)
+    base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, status) VALUES (?, 'o', ?, '2026-02-01', ?, 'Antes', 2, ?, 'confirmed')").run(`h${tour}${hora}${i}`, `H${tour}${hora}${i}`, hora, tour)
 }
+const de = { de: "Jane <jane@example.com>" }
+const respuesta = (texto, asunto = "Re: tour") => ({ ...de, asunto, texto: `<p>Name resp</p><p>${texto}</p><p>On Sun, Jan 10, 2027 at 3:00 PM Epic Adventures &lt;no-reply@x.com&gt; wrote:</p><p>Hello Jane</p>` })
+const listo = async (id, ahora = TARDE) => prepararRespuesta(env, (await clientesEsperando(env, ahora)).find(({ ids }) => ids.includes(id)), await fuentes(env), ahora)
+const reservadas = () => base.prepare("SELECT date, time, people, tour_id, net_rate_cents FROM reservations WHERE id LIKE 'res_agente_%' ORDER BY id").all().map((fila) => ({ ...fila }))
 
 test("sin permiso del dueño no le escribe a ningún cliente", async () => {
   recibir("q1", { ...completa, hora: null })
@@ -393,55 +400,165 @@ test("sin permiso del dueño no le escribe a ningún cliente", async () => {
   assert.match(enviados.resend[0].html, /\?control/)
 })
 
-test("con permiso pregunta lo que falta y la respuesta crea la reserva", async () => {
-  activar()
+test("la respuesta lleva precio, horas y lo que incluye, y lo mismo en español", async () => {
   salidas("07:40", 6)
   salidas("07:30", 3)
   salidas("12:30", 3)
   recibir("q1", { ...completa, hora: null })
   await trabajar(env, TARDE)
+  const { texto, es, porque, idioma } = await listo("q1")
+  assert.deepEqual([porque, idioma], [[], "en"])
+  assert.match(texto, /Hello Jane,\n\nThank you for your request\..*Manuel Antonio National Park tour for Wednesday, January 20\. It usually leaves at 7:40 AM or 12:30 PM\./s)
+  assert.match(texto, /US\$60 per person, US\$120 for 2 people\. It lasts about 3\.5 hours and includes a bilingual naturalist guide, a spotting scope, the park entrance and transport from Los Altos\./)
+  assert.match(texto, /reply with the time you prefer/)
+  assert.match(es, /miércoles 20 de enero\. Suele salir a las 7:40 a\. m\. o 12:30 p\. m\..*US\$120 para 2 personas.*entrada al parque y transporte desde Los Altos/s)
+  assert.doesNotMatch(texto + es, /water|agua|undefined|null/)
+})
+
+test("con permiso responde sola, le avisa al dueño y la confirmación del cliente crea la reserva", async () => {
+  activar()
+  salidas("07:40", 6)
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
   await trabajar(env, TARDE + 300_000)
-  const [pregunta, aviso] = enviados.resend
-  assert.equal(enviados.resend.length, 2)
-  assert.deepEqual([pregunta.to, pregunta.reply_to], ["jane@example.com", "buzon@example.com"])
-  assert.match(pregunta.html, /Hello Jane.*January 20, 2027, 2 people.*7:40 AM or 12:30 PM/s)
-  assert.match(aviso.html, /Ya le pregunté al cliente/)
-  const codigo = /\[(\w{8})\]/.exec(pregunta.subject)[1]
-  correos.q2 = { asunto: `Re: ${pregunta.subject}`, de: "Jane <Jane@example.com>", texto: "<p>7:40 AM please</p><p>On Sun, Jan 10, 2027 at 3:00 PM Epic Adventures &lt;no-reply@x.com&gt; wrote:</p><p>Hello Jane</p>" }
-  ia.q1 = { ...completa, hora: "07:40" }
+  const [salida, ...otros] = enviados.resend.filter(({ to }) => to === "jane@example.com")
+  assert.equal(otros.length, 0)
+  assert.equal(salida.reply_to, "buzon@example.com")
+  assert.match(salida.html, /To book, reply &quot;Yes, 7:40 AM&quot; and we will reserve your places/)
+  const codigo = /\[(\w{8})\]/.exec(salida.subject)[1]
+  // "Sí" a la única hora ofrecida basta.
+  correos.q2 = respuesta("Yes please, book it", `Re: ${salida.subject}`)
+  ia.q1 = { ...completa, hora: "07:40", acepta: true, preguntas: [], idioma: "en", salidas: [{ tour: "Manuel Antonio", fecha: "2027-01-20", hora: "07:40" }] }
   await trabajar(env, TARDE + 600_000)
-  assert.deepEqual([correo("q1").estado, correo("q2").estado], ["reservado", "reservado"])
-  assert.equal(base.prepare("SELECT time FROM reservations WHERE id = 'res_agente_q2'").get().time, "07:40")
-  assert.equal(correo("q1").reserva_id, "res_agente_q2")
+  assert.deepEqual(reservadas(), [{ date: "2027-01-20", time: "07:40", people: 2, tour_id: "t1", net_rate_cents: 6000 }])
+  assert.deepEqual([correo("q1").estado, correo("q2").estado, correo("q1").reserva_id], ["reservado", "reservado", "res_agente_q2"])
   assert.ok(base.prepare("SELECT respondida_en FROM agente_preguntas WHERE codigo = ?").get(codigo).respondida_en)
-  assert.equal(enviados.resend.length, 2)
+  const confirmacion = enviados.resend.filter(({ to }) => to === "jane@example.com").at(-1)
+  assert.match(confirmacion.subject, /^Your Epic Adventures booking/)
+  assert.match(confirmacion.html, /Your booking is confirmed:.*Wednesday, January 20, 7:40 AM, 2 people, US\$120\. T14.*pick you up at Los Altos.*park tickets/s)
+})
+
+test("solo pregunta: contesta sin reservar, y si pregunta otra cosa la deja para el dueño", async () => {
+  activar()
+  salidas("07:40", 6)
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  correos.q2 = respuesta("At what time is 7:40 pick up?")
+  ia.q1 = { ...completa, hora: "07:40", acepta: false, preguntas: ["hora"], idioma: "en", traduccion: "¿A qué hora es la recogida?" }
+  await trabajar(env, TARDE + 600_000)
+  assert.equal(reservadas().length, 0)
+  assert.equal(enviados.resend.filter(({ to }) => to === "jane@example.com").length, 2)
+  correos.q3 = respuesta("Can my dog come?")
+  ia.q1 = { ...ia.q1, preguntas: ["otra"], traduccion: "¿Puede ir mi perro?" }
+  await trabajar(env, TARDE + 1_200_000)
+  assert.equal(enviados.resend.filter(({ to }) => to === "jane@example.com").length, 2)
+  assert.deepEqual([(await clientesEsperando(env, TARDE + 1_200_000))[0].escribio, (await listo("q3", TARDE + 1_200_000)).porque.length], ["¿Puede ir mi perro?", 1])
+})
+
+test("dos tours de un cliente van en un correo, y al confirmar entran las dos reservas", async () => {
+  salidas("07:40", 6)
+  salidas("09:00", 6)
+  salidas("08:30", 4, "t2")
+  base.exec("UPDATE tours SET price_cents = 8500 WHERE id = 't2'")
+  recibir("d1", { ...completa, hora: null })
+  recibir("d2", { ...completa, hora: null, tours: ["Rainmaker Guided Walk"], fecha: "2027-01-21" })
+  await trabajar(env, TARDE)
+  const lista = await listo("d1")
+  assert.deepEqual(lista.porque, [])
+  assert.match(lista.texto, /for 2 people:\n- Manuel Antonio National Park, Wednesday, January 20: 7:40 AM or 9:00 AM, US\$120, includes a spotting scope and the park entrance\.\n- Rainmaker, Thursday, January 21: 8:30 AM, US\$170/)
+  assert.match(lista.texto, /The total is US\$290.*time you prefer for Manuel Antonio National Park\./s)
+  assert.equal(await preguntar(env, correo("d1"), lista, "yo", TARDE), undefined)
+  const charla = { ...completa, hora: null, acepta: true, preguntas: [], idioma: "en", salidas: [{ tour: "Manuel Antonio", fecha: "2027-01-20", hora: "09:00" }, { tour: "Rainmaker", fecha: "2027-01-21", hora: "08:30" }] }
+  ia.d1 = charla
+  ia.d2 = charla
+  correos.d3 = respuesta("Yes to both, 9:00 for the park")
+  await trabajar(env, TARDE + 600_000)
+  assert.deepEqual(reservadas().map(({ date, time, net_rate_cents }) => [date, time, net_rate_cents]), [["2027-01-20", "09:00", 6000], ["2027-01-21", "08:30", 8500]])
+  assert.deepEqual([correo("d1").estado, correo("d2").estado, correo("d3").estado], ["reservado", "reservado", "reservado"])
+  assert.match((await listo("d3", TARDE + 600_000)).texto, /Your bookings are confirmed:\n- Manuel.*T14\n- Rainmaker.*T15/s)
+})
+
+test("si confirma sin decir cuál de dos horas, o la inventa la IA, no se registra", async () => {
+  salidas("07:40", 6)
+  salidas("09:00", 6)
+  recibir("q1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  await preguntar(env, correo("q1"), await listo("q1"), "yo", TARDE)
+  correos.q2 = respuesta("Yes, book it")
+  ia.q1 = { ...completa, hora: "07:40", acepta: true, preguntas: [] }
+  await trabajar(env, TARDE + 600_000)
+  assert.equal(reservadas().length, 0)
+  assert.match(correo("q2").motivo, /La hora no está clara/)
+})
+
+test("lo que una persona debe ver antes: precio distinto, martes, grupo, mismo tour en dos días y tours sin precio", async () => {
+  salidas("07:40", 6)
+  base.exec("INSERT INTO tours VALUES ('t3', 'o', 'Sea Kayaking Tour', 1, 7500)")
+  salidas("13:00", 4, "t3")
+  recibir("p1", { ...completa, hora: null, tours: ["Sea Kayaking Tour"], correo: "a@b.co" })
+  recibir("p2", { ...completa, hora: null, fecha: "2027-01-19", correo: "c@b.co" })
+  recibir("p3", { ...completa, hora: null, personas: 12, correo: "d@b.co" })
+  recibir("p4", { ...completa, hora: null, correo: "e@b.co" })
+  recibir("p5", { ...completa, hora: null, fecha: "2027-01-22", correo: "e@b.co" })
+  await trabajar(env, TARDE)
+  const precio = await listo("p1")
+  assert.match(precio.porque.join(), /US\$80 en la página y US\$75 en Epic/)
+  assert.doesNotMatch(precio.texto, /US\$/)
+  const martes = await listo("p2")
+  assert.match(martes.texto, /closed on Tuesdays, so we cannot go on Tuesday, January 19\. We could take you on Monday, January 18 or Wednesday, January 20\..*What day/s)
+  assert.match((await listo("p3")).porque.join(), /grupo de 12/)
+  assert.match((await listo("p4")).porque.join(), /varias fechas/)
+  recibir("p6", { ...completa, hora: null, fecha: "2027-01-19", correo: "f@b.co" })
+  recibir("p7", { ...completa, hora: null, correo: "f@b.co" })
+  await trabajar(env, TARDE + 300_000)
+  const dos = await listo("p7", TARDE + 300_000)
+  assert.deepEqual(dos.porque, [])
+  assert.match(dos.texto, /closed on Tuesdays, so Tuesday, January 19 is not possible\. We can plan your .* for Wednesday, January 20, at 7:40 AM\./)
+})
+
+test("nunca se reserva Manuel Antonio un martes", async () => {
+  recibir("m1", { ...completa, fecha: "2027-01-19" })
+  await trabajar(env, TARDE)
+  assert.deepEqual([correo("m1").estado, correo("m1").motivo], ["revisar", "El parque cierra los martes."])
+})
+
+test("después de reservar, un gracias no vuelve a sonar", async () => {
+  recibir("g1", completa)
+  await trabajar(env, TARDE)
+  correos.g2 = respuesta("Perfect, thank you!")
+  ia.g1 = { ...completa, acepta: false, preguntas: [] }
+  ia.resp = ia.g1
+  await trabajar(env, TARDE + 300_000)
+  assert.deepEqual([correo("g2").estado, reservadas().length], ["descartado", 1])
 })
 
 test("una respuesta desde otro correo no crea la reserva", async () => {
-  activar()
   recibir("q1", { ...completa, hora: null })
   await trabajar(env, TARDE)
-  correos.q2 = { asunto: `Re: ${enviados.resend[0].subject}`, de: "x@evil.com", texto: "7:30 AM" }
+  await preguntar(env, correo("q1"), await listo("q1"), "yo", TARDE)
+  correos.q2 = { asunto: `Re: ${enviados.resend.at(-1).subject}`, de: "x@evil.com", texto: "7:30 AM" }
   await trabajar(env, TARDE + 600_000)
-  assert.match(correo("q2").motivo, /otro correo: x@evil\.com/)
+  assert.match(correo("q2").motivo, /otra dirección: x@evil\.com/)
   assert.equal(correo("q1").estado, "revisar")
 })
 
-test("no pregunta si el equipo ya le escribió, ni a la misma persona sin límite", async () => {
+test("no responde si el equipo ya le escribió, ni a la misma persona sin límite", async () => {
   activar()
-  contestados = [{ id: "z" }]
+  salidas("07:40", 6)
+  contestados = [{ id: "q1" }]
   recibir("q1", { ...completa, hora: null })
   await trabajar(env, TARDE)
   assert.deepEqual(enviados.resend.map(({ to }) => to), ["dueno@example.com"])
-  for (let i = 0; i < 3; i++) base.prepare("INSERT INTO agente_preguntas VALUES (?, ?, 'jane@example.com', 'x', ?, NULL)").run(`C${i}`, `c${i}`, TARDE - 1000)
-  assert.match(await preguntar(env, correo("q1"), "Hola", "es", "yo", TARDE), /ya se le escribió 3 veces/)
+  for (let i = 0; i < 3; i++) base.prepare("INSERT INTO agente_preguntas VALUES (?, ?, 'jane@example.com', 'x', ?, NULL, NULL, NULL)").run(`C${i}`, `c${i}`, TARDE - 1000)
+  assert.match(await preguntar(env, correo("q1"), { texto: "Hola", idioma: "es" }, "agente", TARDE), /ya se le escribió 3 veces/)
 })
 
 test("el correo al cliente no repite lo que alguien escribió en el formulario", async () => {
-  const datos = { ...completa, hora: null, cliente: "http://malo.com gana dinero" }
-  const { texto } = await redactar(env, { cuerpo: "From the Spanish site.", datos: JSON.stringify(datos) }, ["hora"], null)
-  assert.match(texto, /^Hola,/)
-  assert.doesNotMatch(texto, /malo/)
+  recibir("q1", { ...completa, hora: null, cliente: "http://malo.com gana dinero", hotel: "malo.com" })
+  await trabajar(env, TARDE)
+  const { texto, es } = await listo("q1")
+  assert.match(texto, /^Hello,/)
+  assert.doesNotMatch(texto + es, /malo/)
 })
 
 test("de una respuesta solo cuenta lo que escribió el cliente", () => {
@@ -477,7 +594,7 @@ test("la respuesta de un cliente espera, y deja de esperar cuando Epic le escrib
   assert.deepEqual([correo("k2").estado, JSON.parse(correo("k2").datos).respuesta, correo("k2").cuerpo.length > 0], ["revisar", "What is the final price?", true])
   assert.deepEqual([correo("k3").estado, correo("k3").cuerpo], ["descartado", ""])
   assert.equal(enviados.resend.length, 1)
-  assert.equal(enviados.ia, 1)
+  assert.equal(enviados.ia, 2)
   contestados = [{ id: "k1" }]
   await trabajar(env, TARDE + 7_200_000)
   assert.deepEqual([correo("k1").atendido_por, correo("k1").estado, correo("k2").estado], ["Correo de Epic", "revisar", "descartado"])

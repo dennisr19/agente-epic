@@ -11,6 +11,9 @@ export function sumarDias(fecha, dias) {
   return new Date(Date.parse(`${fecha}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10)
 }
 
+/** 0 es domingo, 2 es martes. */
+export const diaDeSemana = (fecha) => new Date(`${fecha}T12:00:00Z`).getUTCDay()
+
 /** Momento de la salida, o `null` si la fecha o la hora no existen. */
 export function momentoSalida(fecha, hora) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) return null

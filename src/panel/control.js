@@ -1,9 +1,10 @@
-import { leerAjuste, porPreguntar, preguntar, redactar, SOLICITUDES, tourDe } from "../clientes.js"
+import { leerAjuste, preguntar, SOLICITUDES } from "../clientes.js"
 import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
 import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
 import { avisarAlHotel, quienesSuenan } from "../empuje.js"
 import { clientesEsperando, marcarAtendido, verGmail } from "../espera.js"
 import { problemas, semanaPasada } from "../manana.js"
+import { fuentes, idiomaDe, prepararRespuesta, traducir } from "../responder.js"
 import { numeroWhatsApp } from "../texto.js"
 import { enCostaRica, fechaLegible } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
@@ -17,35 +18,32 @@ export async function verControl(env, catalogos, usuario, ahora) {
   const [filas, { results }, permiso, semana, grupos, gmail] = await Promise.all([
     leerReservas(env, enCostaRica(ahora).fecha),
     env.DB.prepare(`${SOLICITUDES} ORDER BY c.recibido_en DESC LIMIT 30`).all(),
-    leerAjuste(env, "preguntar_solo"),
+    leerAjuste(env, "responder_solo"),
     cierre(env, catalogos, semanaPasada(ahora)),
     clientesEsperando(env, ahora),
     verGmail(env),
   ])
+  const de = await fuentes(env)
   const esperan = await Promise.all(
-    grupos.map(async ({ filas: suyas, ...grupo }) => {
-      const correo = suyas.findLast((fila) => !fila.enviada_en && porPreguntar({ ...fila, datos: JSON.stringify(fila.datos) }, ahora))
-      const cruda = correo && { ...correo, datos: JSON.stringify(correo.datos) }
+    grupos.map(async (todo) => {
+      const { filas: suyas, ...grupo } = todo
       return {
         ...grupo, whatsapp: numeroWhatsApp(grupo.telefono), motivos: [...new Set(suyas.map(({ motivo, estado }) => (estado === "reservado" ? "Ya está en Epic. Falta confirmarle." : motivo)))],
         texto: suyas.map(({ asunto, cuerpo }) => `${asunto}\n${cuerpo}`).join("\n\n"),
-        pregunta: cruda ? { id: correo.id, texto: (await redactar(env, cruda, porPreguntar(cruda, ahora), await tourDe(env, cruda))).texto } : null,
+        respuesta: await prepararRespuesta(env, todo, de, ahora),
       }
     }),
   )
   const enEspera = new Set(grupos.flatMap(({ ids }) => ids))
-  const solicitudes = await Promise.all(
-    results.filter(({ id }) => !enEspera.has(id)).map(async (correo) => {
+  const solicitudes =
+    results.filter(({ id }) => !enEspera.has(id)).map((correo) => {
       const datos = JSON.parse(correo.datos ?? "null") ?? {}
-      const faltan = correo.enviada_en ? null : porPreguntar(correo, ahora)
       return {
         id: correo.id, recibido: correo.recibido_en, motivo: correo.motivo, texto: `${correo.asunto}\n${correo.cuerpo}`,
         cliente: datos.cliente ?? correo.asunto, tours: datos.tours ?? [], fecha: datos.fecha ?? null, personas: datos.personas ?? null, correo: datos.correo ?? null,
-        preguntada: correo.enviada_en, respondida: correo.respondida_en,
-        pregunta: faltan ? (await redactar(env, correo, faltan, await tourDe(env, correo))).texto : null,
+        preguntada: correo.enviada_en, respondida: correo.respondida_en, quien: correo.escribio, escrito: correo.en_espanol,
       }
-    }),
-  )
+    })
   return { problemas: problemas(catalogos, filas, ahora), esperan, gmail, solicitudes, semana, solo: permiso?.valor === "si", dueno: esDueno(env, usuario) }
 }
 
@@ -55,17 +53,31 @@ const leerSolicitud = async (env, id) => {
   return correo
 }
 
-/** El botón "Preguntar al cliente", con el texto que la persona tiene en pantalla. */
-export async function escribirCliente(env, catalogos, { id, texto }, usuario, ahora) {
-  const correo = await leerSolicitud(env, id)
-  const faltan = porPreguntar(correo, ahora)
-  if (!faltan) throw new Aviso("A esta solicitud no se le puede preguntar por correo.")
+const leerTexto = (texto) => {
   const escrito = String(texto ?? "").trim()
-  if (escrito.length < 20 || escrito.length > 3000) throw new Aviso("Escribe el mensaje para el cliente.")
-  const { idioma } = await redactar(env, correo, faltan, null)
-  const problema = await preguntar(env, correo, escrito, idioma, usuario, ahora)
+  if (escrito.length < 20 || escrito.length > 4000) throw new Aviso("Escribe el mensaje para el cliente.")
+  return escrito
+}
+
+/** El botón "Enviar", con el texto que la persona tiene en pantalla. */
+export async function escribirCliente(env, catalogos, { id, texto, es }, usuario, ahora) {
+  const grupo = (await clientesEsperando(env, ahora)).find(({ ids }) => ids.includes(String(id)))
+  if (!grupo) throw new Aviso("A este cliente ya se le respondió.")
+  const escrito = leerTexto(texto)
+  const { idioma, tema } = await prepararRespuesta(env, grupo, await fuentes(env), ahora) ?? {}
+  if (!idioma) throw new Aviso("Este cliente no dejó un correo.")
+  const problema = await preguntar(env, grupo.filas.at(-1), { texto: escrito, es: es ? leerTexto(es) : null, idioma, tema }, usuario, ahora)
   if (problema) throw new Aviso(problema)
   return verControl(env, catalogos, usuario, ahora)
+}
+
+/** Lo que la persona cambió en español, en el idioma del cliente. */
+export async function traducirRespuesta(env, { id, es }, ahora) {
+  const grupo = (await clientesEsperando(env, ahora)).find(({ ids }) => ids.includes(String(id)))
+  if (!grupo) throw new Aviso("A este cliente ya se le respondió.")
+  const texto = await traducir(env, leerTexto(es), idiomaDe(grupo.filas) === "es" ? "es" : "en")
+  if (!texto) throw new Aviso("No pude traducirlo bien. Prueba otra vez o cambia el correo directamente.")
+  return { texto }
 }
 
 /** "Ya le respondí": deja de sonar por ese cliente. */
@@ -83,7 +95,7 @@ export async function descartar(env, catalogos, { id }, usuario, ahora) {
 
 export async function ajustar(env, catalogos, { solo }, usuario, ahora) {
   if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño puede cambiar esto.")
-  await env.DB.prepare("INSERT OR REPLACE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('preguntar_solo', ?, ?, ?)")
+  await env.DB.prepare("INSERT OR REPLACE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('responder_solo', ?, ?, ?)")
     .bind(solo ? "si" : "no", usuario, ahora)
     .run()
   return verControl(env, catalogos, usuario, ahora)
