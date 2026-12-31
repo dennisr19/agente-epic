@@ -66,6 +66,7 @@ beforeEach(() => {
   base.exec(readFileSync(new URL("../migrations/0012_insistir.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0013_avisos_hotel.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0014_enlace_general.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0015_clientes_esperando.sql", import.meta.url), "utf8"))
   base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
   base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {
@@ -465,4 +466,37 @@ test("cada mañana avisa solo si hay algo nuevo por corregir, y el lunes cierra 
   base.exec("UPDATE reservations SET time = NULL WHERE id = 'r1'")
   await trabajar(env, LUNES + 2 * 86_400_000)
   assert.equal(enviados.resend.filter(({ subject }) => /corregir/.test(subject)).length, 2)
+})
+
+test("la respuesta de un cliente espera, y deja de esperar cuando Epic le escribe", async () => {
+  recibir("k1", { ...completa, hora: null })
+  await trabajar(env, TARDE)
+  recibir("k2", completa, { asunto: "Re: your tour", de: "Jane <Jane@example.com>", texto: "<p>What is the final price?</p>" })
+  recibir("k3", completa, { asunto: "Re: New reservation request — Jane" })
+  await trabajar(env, TARDE + 300_000)
+  assert.deepEqual([correo("k2").estado, JSON.parse(correo("k2").datos).respuesta, correo("k2").cuerpo.length > 0], ["revisar", "What is the final price?", true])
+  assert.deepEqual([correo("k3").estado, correo("k3").cuerpo], ["descartado", ""])
+  assert.equal(enviados.resend.length, 1)
+  assert.equal(enviados.ia, 1)
+  contestados = [{ id: "k1" }]
+  await trabajar(env, TARDE + 7_200_000)
+  assert.deepEqual([correo("k1").atendido_por, correo("k1").estado, correo("k2").estado], ["Correo de Epic", "revisar", "descartado"])
+})
+
+test("quien escribe directo pidiendo un tour espera respuesta; lo demás se descarta sin guardar su texto", async () => {
+  recibir("m1", completa, { asunto: "Tour for tomorrow", de: "Jane <jane@example.com>" })
+  recibir("m2", { ...completa, tipo: "otro", tours: [] }, { asunto: "Invoice", de: "Tienda <ventas@example.com>" })
+  await trabajar(env, TARDE)
+  assert.deepEqual([correo("m1").estado, correo("m1").motivo], ["revisar", "Escribió directo al correo, sin pasar por la página."])
+  assert.deepEqual([correo("m2").estado, correo("m2").cuerpo], ["descartado", ""])
+  assert.equal(base.prepare("SELECT count(*) AS n FROM reservations").get().n, 8)
+})
+
+test("si Epic deja de leer Gmail, le avisa al dueño a los 15 minutos y no lo repite enseguida", async () => {
+  fallar.add("oauth2.googleapis.com")
+  for (const minutos of [0, 5, 15, 20, 25]) await trabajar(env, TARDE + minutos * 60_000)
+  assert.deepEqual(enviados.resend.map(({ subject }) => subject), ["Epic no puede leer Gmail"])
+  fallar.clear()
+  await trabajar(env, TARDE + 1_800_000)
+  assert.equal(base.prepare("SELECT detalle FROM agente_tareas WHERE clave = 'gmail'").get().detalle, "null")
 })

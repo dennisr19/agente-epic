@@ -3,12 +3,13 @@ import { enCostaRica, fechaLegible, sumarDias } from "../tiempo.js"
 import { aprobar, deshacer, historial, proponer } from "./cambios.js"
 import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
-import { administrarEnlace, ajustar, descartar, escribirCliente, esperanRespuesta, resolverSolicitud, responderPedido, verControl, verHoteles } from "./control.js"
+import { administrarEnlace, ajustar, atenderCliente, descartar, escribirCliente, esperanRespuesta, resolverSolicitud, responderPedido, verControl, verHoteles } from "./control.js"
 import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
 import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
 import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "./eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
+import { clientesEsperando } from "../espera.js"
 import { empujar, guardarAparato, llavePublica, quitarAparato, timbrar } from "../empuje.js"
 import { cambiarEquipo, enlaceDelMapa, verEnlaceMapa, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
@@ -191,6 +192,7 @@ const rutas = {
   },
   "GET control": ({ env, catalogos, usuario, ahora }) => verControl(env, catalogos, usuario, ahora),
   "POST preguntar": ({ env, catalogos, usuario, ahora, cuerpo }) => escribirCliente(env, catalogos, cuerpo, usuario, ahora),
+  "POST atender": ({ env, catalogos, usuario, nombre, ahora, cuerpo }) => atenderCliente(env, catalogos, cuerpo, usuario, nombre, ahora),
   "POST descartar": ({ env, catalogos, usuario, ahora, cuerpo }) => descartar(env, catalogos, cuerpo, usuario, ahora),
   "POST ajuste": ({ env, catalogos, usuario, ahora, cuerpo }) => ajustar(env, catalogos, cuerpo, usuario, ahora),
   "GET hoteles": ({ env, catalogos, usuario }) => verHoteles(env, catalogos, usuario),
@@ -258,14 +260,15 @@ const rutas = {
   async "GET hoy"({ env, catalogos, ahora }) {
     await vaciarEliminadas(env, ahora)
     const manana = sumarDias(enCostaRica(ahora).fecha, 1)
-    const [hoy, filas, { autorizada, envios }, hoteles] = await Promise.all([
+    const [hoy, filas, { autorizada, envios }, hoteles, clientes] = await Promise.all([
       resumen(env, catalogos, {}, ahora),
       leerReservas(env, manana, manana),
       verEnvios(env, manana),
       esperanRespuesta(env),
+      clientesEsperando(env, ahora),
     ])
     const salen = filas.some(({ status }) => status === "confirmed")
-    return { ...hoy, hoteles, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }
+    return { ...hoy, hoteles, clientes: clientes.length, porAutorizar: salen && (!autorizada || envios.some(({ estado }) => estado === "por_autorizar")) }
   },
   async "GET correos"({ env }) {
     const { results } = await env.DB.prepare(

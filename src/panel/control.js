@@ -2,7 +2,9 @@ import { leerAjuste, porPreguntar, preguntar, redactar, SOLICITUDES, tourDe } fr
 import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
 import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
 import { avisarAlHotel, quienesSuenan } from "../empuje.js"
+import { clientesEsperando, marcarAtendido, verGmail } from "../espera.js"
 import { problemas, semanaPasada } from "../manana.js"
+import { numeroWhatsApp } from "../texto.js"
 import { enCostaRica, fechaLegible } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
 import { Aviso } from "./catalogo.js"
@@ -12,14 +14,28 @@ import { leerReservas } from "./reservas.js"
 
 /** Todo lo que espera a una persona: reservas por corregir, solicitudes sin registrar y la última semana. */
 export async function verControl(env, catalogos, usuario, ahora) {
-  const [filas, { results }, permiso, semana] = await Promise.all([
+  const [filas, { results }, permiso, semana, grupos, gmail] = await Promise.all([
     leerReservas(env, enCostaRica(ahora).fecha),
     env.DB.prepare(`${SOLICITUDES} ORDER BY c.recibido_en DESC LIMIT 30`).all(),
     leerAjuste(env, "preguntar_solo"),
     cierre(env, catalogos, semanaPasada(ahora)),
+    clientesEsperando(env, ahora),
+    verGmail(env),
   ])
+  const esperan = await Promise.all(
+    grupos.map(async ({ filas: suyas, ...grupo }) => {
+      const correo = suyas.findLast((fila) => !fila.enviada_en && porPreguntar({ ...fila, datos: JSON.stringify(fila.datos) }, ahora))
+      const cruda = correo && { ...correo, datos: JSON.stringify(correo.datos) }
+      return {
+        ...grupo, whatsapp: numeroWhatsApp(grupo.telefono), motivos: [...new Set(suyas.map(({ motivo, estado }) => (estado === "reservado" ? "Ya está en Epic. Falta confirmarle." : motivo)))],
+        texto: suyas.map(({ asunto, cuerpo }) => `${asunto}\n${cuerpo}`).join("\n\n"),
+        pregunta: cruda ? { id: correo.id, texto: (await redactar(env, cruda, porPreguntar(cruda, ahora), await tourDe(env, cruda))).texto } : null,
+      }
+    }),
+  )
+  const enEspera = new Set(grupos.flatMap(({ ids }) => ids))
   const solicitudes = await Promise.all(
-    results.map(async (correo) => {
+    results.filter(({ id }) => !enEspera.has(id)).map(async (correo) => {
       const datos = JSON.parse(correo.datos ?? "null") ?? {}
       const faltan = correo.enviada_en ? null : porPreguntar(correo, ahora)
       return {
@@ -30,7 +46,7 @@ export async function verControl(env, catalogos, usuario, ahora) {
       }
     }),
   )
-  return { problemas: problemas(catalogos, filas, ahora), solicitudes, semana, solo: permiso?.valor === "si", dueno: esDueno(env, usuario) }
+  return { problemas: problemas(catalogos, filas, ahora), esperan, gmail, solicitudes, semana, solo: permiso?.valor === "si", dueno: esDueno(env, usuario) }
 }
 
 const leerSolicitud = async (env, id) => {
@@ -49,6 +65,13 @@ export async function escribirCliente(env, catalogos, { id, texto }, usuario, ah
   const { idioma } = await redactar(env, correo, faltan, null)
   const problema = await preguntar(env, correo, escrito, idioma, usuario, ahora)
   if (problema) throw new Aviso(problema)
+  return verControl(env, catalogos, usuario, ahora)
+}
+
+/** "Ya le respondí": deja de sonar por ese cliente. */
+export async function atenderCliente(env, catalogos, { id }, usuario, nombre, ahora) {
+  const grupo = (await clientesEsperando(env, ahora)).find(({ ids }) => ids.includes(id))
+  if (grupo) await marcarAtendido(env, grupo.ids, nombre, ahora, ahora)
   return verControl(env, catalogos, usuario, ahora)
 }
 

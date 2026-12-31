@@ -38,6 +38,8 @@ export function numeroWhatsApp(valor) {
   const digitos = (valor ?? "").replace(/[\s()-]/g, "")
   const local = digitos.replace(/^\+?506(?=\d{8}$)/, "")
   if (/^[2-8]\d{7}$/.test(local)) return `506${local}`
+  // Un cliente de Estados Unidos o Canadá suele escribir el 1 sin el signo.
+  if (/^1[2-9]\d{9}$/.test(digitos)) return digitos
   if (!digitos.startsWith("+506") && /^\+[1-9]\d{7,14}$/.test(digitos)) return digitos.slice(1)
   return null
 }

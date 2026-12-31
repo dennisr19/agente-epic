@@ -333,9 +333,10 @@
 
   async function cargarHoy() {
     try {
-      const { datos, porAutorizar, hoteles } = await pedir("hoy")
-      navigator.setAppBadge?.(hoteles ?? 0).catch(() => {})
+      const { datos, porAutorizar, hoteles, clientes } = await pedir("hoy")
+      navigator.setAppBadge?.((hoteles ?? 0) + (clientes ?? 0)).catch(() => {})
       pestanas.hoteles.replaceChildren(vistas.hoteles[0], ...(hoteles ? [h("b", {}, String(hoteles))] : []))
+      pestanas.control.replaceChildren(vistas.control[0], ...(clientes ? [h("b", {}, String(clientes))] : []))
       raiz.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" })
       pestanas.operacion.replaceChildren(vistas.operacion[0], ...(porAutorizar ? [h("b", {}, "Por autorizar")] : []))
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("dl", { className: "ea-lista" }, datos.map(([nombre, valor]) => h("div", {}, h("dt", {}, nombre), h("dd", {}, valor)))))
@@ -790,19 +791,40 @@
         accion("Ya está atendida", "descartar", () => ({ id: una.id }), pintarControl)))
   }
 
-  function pintarControl({ problemas, solicitudes, semana, solo, dueno }) {
+  /** Un cliente al que nadie le ha respondido, con lo que pidió y por dónde contestarle. */
+  function filaCliente(una) {
+    const texto = una.pregunta && h("textarea", { rows: 9, "aria-label": `Correo para ${una.cliente}` })
+    if (texto) texto.value = una.pregunta.texto
+    const redaccion = texto && h("div", { className: "ea-redaccion", hidden: true }, h("p", { className: "ea-tenue" }, `Este correo le llega a ${una.correo}. Puedes cambiarlo.`), texto, h("div", { className: "ea-pie" }, accion("Enviar", "preguntar", () => ({ id: una.pregunta.id, texto: texto.value }), pintarControl, "ea-fuerte")))
+    const abrir = (nombre, href, clase = "") => h("a", { className: `ea-boton ${clase}`, href, target: "_blank", rel: "noopener" }, nombre)
+    return h("div", { className: "ea-pedido", "data-cliente": una.ids.join(" ") }, h("div", { className: "ea-linea" },
+      h("div", {}, avisado(una.desde, una.sono, una.avisos), h("strong", {}, una.cliente),
+        h("p", {}, [una.tours.join(", "), una.fechas.map(fechaLarga).join(" o "), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")),
+        una.escribio && h("p", { className: "ea-mensaje" }, una.escribio),
+        h("p", { className: "ea-tenue" }, [una.hotel, una.telefono, una.correo].filter(Boolean).join(", ")), una.motivos.filter(Boolean).map((motivo) => h("p", { className: "ea-aviso" }, motivo))),
+      h("span", { className: "ea-opciones" }, una.whatsapp && abrir("WhatsApp", `https://wa.me/${una.whatsapp}`, "ea-fuerte"), abrir("Abrir el correo", `https://mail.google.com/mail/#all/${una.id}`),
+        redaccion && boton("Preguntar lo que falta", () => { redaccion.hidden = false; texto.focus() }), boton("Pasar al chat", () => alChat(una.texto)), accion("Ya le respondí", "atender", () => ({ id: una.id }), pintarControl))), redaccion)
+  }
+  let clientePorMostrar = new URLSearchParams(location.search).get("control")
+
+  function pintarControl({ problemas, esperan, gmail, solicitudes, semana, solo, dueno }) {
     vistaControl.replaceChildren(
+      ...(gmail.falla ? [h("section", { className: "ea-tarjeta ea-seccion" }, h("header", {}, h("h2", { className: "ea-falla" }, "Epic no puede leer Gmail"), h("p", {}, `Falla desde el ${momento(gmail.falla.desde)}. Lo que pidan por la página no entra hasta que se vuelva a conectar. Revisa el correo a mano.`)))] : []),
+      seccion(esperan.length ? `Clientes sin responder: ${esperan.length}` : "Clientes sin responder", esperan.length ? "El que más espera va primero. Suena en tu teléfono hasta que alguien le responda. Si contestas por correo, sale solo de esta lista." : "Todos los clientes tienen respuesta.",
+        esperan.map(filaCliente)),
       seccion("Reservas por corregir", problemas.length ? "Toca Corregir y el chat abre con la frase lista." : "Todo está en orden en las reservas próximas.",
         problemas.map((uno) => h("div", { className: "ea-linea" },
           h("div", {}, h("strong", {}, `${uno.codigo}, ${uno.cliente}`), h("p", { className: "ea-tenue" }, `${uno.tour}, ${fechaLarga(uno.fecha)}${uno.hora ? `, ${uno.hora}` : ""}`), h("p", {}, uno.texto)),
           boton("Corregir", () => alChat(uno.pedir), "ea-chico")))),
-      seccion("Solicitudes de la página sin registrar", solicitudes.length ? "Les falta un dato o necesitan que alguien decida." : "No hay solicitudes esperando.",
+      seccion("Ya respondidas, sin registrar en Epic", solicitudes.length ? "Les falta un dato o necesitan que alguien decida." : "No queda ninguna por registrar.",
         solicitudes.map(filaSolicitud),
         h("div", { className: "ea-linea" },
           h("p", {}, solo ? "El agente le pregunta solo a cada cliente nuevo cuando falta un dato." : "El agente espera a que toques Preguntar al cliente."),
           dueno && h("span", {}, accion(solo ? "Dejar de preguntar solo" : "Que pregunte solo", "ajuste", () => ({ solo: !solo }), pintarControl)))),
       seccion("Cierre de la semana pasada", null, h("div", { className: "ea-suyo ea-cierre" }, bloque(semana))),
     )
+    if (clientePorMostrar) vistaControl.querySelector(`[data-cliente~="${CSS.escape(clientePorMostrar)}"]`)?.scrollIntoView({ block: "center" })
+    clientePorMostrar = null
   }
   const abrirVista = async (vista, ruta, pintarVista) => {
     if (!vista.children.length) vista.replaceChildren(h("p", { className: "ea-vacio ea-pensando" }, "Cargando…"))

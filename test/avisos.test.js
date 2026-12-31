@@ -4,11 +4,12 @@ import { beforeEach, test } from "node:test"
 import { archivoDeLaApp } from "../src/aplicacion.js"
 import { avisarAlHotel, empujar, guardarAparato, llavePublica } from "../src/empuje.js"
 import { atenderHotel } from "../src/hoteles.js"
+import { avisarClientes } from "../src/espera.js"
 import { insistir } from "../src/insistir.js"
 import { avisarSolicitudes } from "../src/solicitudes.js"
 import { deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
-import { administrarEnlace, esperanRespuesta, responderPedido, resolverSolicitud, verHoteles } from "../src/panel/control.js"
+import { administrarEnlace, atenderCliente, esperanRespuesta, responderPedido, resolverSolicitud, verControl, verHoteles } from "../src/panel/control.js"
 import { escuchar } from "../src/panel/voz.js"
 import { preparar } from "./base.js"
 
@@ -359,4 +360,47 @@ test("en el enlace general cada aparato ve, pide y recibe solo lo suyo", async (
   assert.deepEqual([llego(mio).at(-1).titulo, llego(ajeno)], ["Cancelación aprobada", []])
   const manifiesto = await (await archivoDeLaApp(`/api/agente/h/reservas/${general}.webmanifest`, uno)).json()
   assert.equal(manifiesto.start_url, `/h/reservas/${general}?a=${uno}`)
+})
+
+const cliente = (id, minutosAtras, datos, extra = {}) => {
+  const fila = { id, remitente: "info@epicadventurescr.com", asunto: `New reservation request — ${datos?.cliente}`, cuerpo: "x", recibido_en: AHORA - minutosAtras * 60_000, estado: "revisar", motivo: "Falta: hora.", datos: JSON.stringify(datos), ...extra }
+  base.prepare(`INSERT INTO agente_correos (${Object.keys(fila)}) VALUES (${Object.keys(fila).map(() => "?")})`).run(...Object.values(fila))
+}
+const pide = { tipo: "reserva", tours: ["Manuel Antonio"], fecha: "2027-01-19", hora: null, cliente: "Karl Prueba", personas: 2, telefono: "+491700000000", correo: "Karl@example.com" }
+
+test("cada cliente sin responder suena una vez con todos los que esperan, e insiste hasta que alguien responde", async () => {
+  const mio = telefono("https://web.push.apple.com/dueno")
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  const llego = () => empujes.splice(0).map(({ cuerpo }) => mio.abrir(cuerpo))
+  cliente("c1", 60, pide)
+  cliente("c2", 20, { ...pide, fecha: "2027-01-20", correo: "karl@example.com" })
+  cliente("viejo", 60, { ...pide, fecha: "2027-01-05", correo: "pasado@example.com" })
+  await avisarClientes(env, AHORA)
+  const [primero, ...mas] = llego()
+  assert.equal(mas.length, 0)
+  assert.deepEqual([primero.titulo, primero.url, primero.toques], ["Cliente nuevo: Karl Prueba", "/asistente?control=c2", 3])
+  assert.match(primero.texto, /Manuel Antonio, 19\/01\/2027 o 20\/01\/2027, 2 pax\. Escribió hace 1 h\./)
+  await avisarClientes(env, AHORA + 5 * 60_000)
+  assert.equal(llego().length, 0)
+  await avisarClientes(env, AHORA + 16 * 60_000)
+  assert.equal(llego()[0].titulo, "Karl Prueba sigue esperando")
+  cliente("c3", -20, { ...pide, tipo: "respuesta", cliente: "Eva", correo: "eva@example.com", respuesta: "What is the price?" })
+  await avisarClientes(env, AHORA + 21 * 60_000)
+  const [nuevo] = llego()
+  assert.equal(nuevo.titulo, "Te escribió Eva")
+  assert.match(nuevo.texto, /What is the price\?.*Otro cliente sigue esperando/)
+
+  const control = await verControl(env, catalogos, DUENO, AHORA + 21 * 60_000)
+  assert.deepEqual(control.esperan.map((uno) => [uno.cliente, uno.whatsapp, uno.ids.length]), [["Karl Prueba", "491700000000", 2], ["Eva", "491700000000", 1]])
+  assert.deepEqual(control.solicitudes.map(({ id }) => id), ["viejo"])
+  const luego = await atenderCliente(env, catalogos, { id: "c1" }, DUENO, "Dennis", AHORA + 22 * 60_000)
+  assert.deepEqual(luego.esperan.map(({ cliente }) => cliente), ["Eva"])
+  assert.deepEqual(luego.solicitudes.map(({ id }) => id).sort(), ["c1", "c2", "viejo"])
+  // De noche espera a las 6, y una respuesta atendida ya no queda pendiente de registrar.
+  await avisarClientes(env, Date.parse("2027-01-10T23:00:00-06:00"))
+  assert.equal(llego().length, 0)
+  await avisarClientes(env, Date.parse("2027-01-11T06:05:00-06:00"))
+  assert.equal(llego()[0].titulo, "Eva sigue esperando")
+  await atenderCliente(env, catalogos, { id: "c3" }, DUENO, "Dennis", AHORA + 86_400_000)
+  assert.equal(base.prepare("SELECT estado FROM agente_correos WHERE id = 'c3'").get().estado, "descartado")
 })

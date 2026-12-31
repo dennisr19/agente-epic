@@ -36,23 +36,35 @@ export async function abrirGmail(env) {
   }
 }
 
-/** Guarda los avisos "New reservation" que falten y las respuestas a las preguntas del agente. Solo lee Gmail, nunca lo modifica. */
+/** Guarda lo que escriben los clientes: las solicitudes de la página, sus respuestas y lo que mandan directo. Solo lee Gmail, nunca lo modifica. */
 export async function importarCorreos(env, ahora) {
   if (!env.GMAIL_REFRESH_TOKEN || !env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET) return
   const gmail = await abrirGmail(env)
-  const consulta = new URLSearchParams({
-    q: `{subject:"new reservation" subject:"epic adventures tour request" subject:"solicitud de tour con epic adventures"} -in:sent -in:drafts after:${Math.floor(ahora / 1000) - SEMANA}`,
-    maxResults: "100",
-  })
-  const { messages = [] } = await gmail(`/messages?${consulta}`)
+  const { results: clientes } = await env.DB.prepare(
+    `SELECT DISTINCT lower(json_extract(datos, '$.correo')) AS correo FROM agente_correos WHERE estado <> 'descartado' AND recibido_en > ? ORDER BY recibido_en DESC LIMIT 40`,
+  )
+    .bind(ahora - 30 * 86_400_000)
+    .all()
+  const conocidos = clientes.map(({ correo }) => correo).filter((correo) => /^[\w.+'-]+@[\w.-]+$/.test(correo ?? ""))
+  const [dominio] = (env.REMITENTES ?? "").split(",").map((valor) => valor.trim().replace(/^.*@/, ""))
+  const segundos = Math.floor(ahora / 1000)
+  const consultas = [
+    `{subject:"new reservation" subject:"epic adventures tour request" subject:"solicitud de tour con epic adventures"} after:${segundos - SEMANA}`,
+    // Lo que escriban los clientes que ya pidieron algo, con cualquier asunto.
+    conocidos.length && `{${conocidos.map((correo) => `from:${correo}`).join(" ")}} after:${segundos - SEMANA}`,
+    // Quien le escribe directo a Epic pidiendo un tour, sin pasar por la página.
+    dominio && `to:${dominio} -from:${dominio} -category:promotions -category:social -category:forums {tour tours reserva reservar booking book kayak rainmaker "manuel antonio"} after:${segundos - 2 * 86_400}`,
+  ].filter(Boolean)
+  const messages = []
+  for (const q of consultas) messages.push(...((await gmail(`/messages?${new URLSearchParams({ q: `${q} -in:sent -in:drafts`, maxResults: "100" })}`)).messages ?? []))
   if (!messages.length) return
-  const conocidos = await env.DB.prepare(
+  const guardados = await env.DB.prepare(
     "SELECT id FROM agente_correos WHERE id IN (SELECT value FROM json_each(?))",
   )
     .bind(JSON.stringify(messages.map(({ id }) => id)))
     .all()
-  const vistos = new Set(conocidos.results.map(({ id }) => id))
-  for (const { id } of messages.filter((mensaje) => !vistos.has(mensaje.id)).slice(0, 8)) {
+  const vistos = new Set(guardados.results.map(({ id }) => id))
+  for (const id of [...new Set(messages.map(({ id }) => id))].filter((uno) => !vistos.has(uno)).slice(0, 8)) {
     const correo = await gmail(`/messages/${encodeURIComponent(id)}?format=full`)
     const cabecera = (nombre) =>
       correo.payload?.headers?.find(({ name }) => name.toLowerCase() === nombre)?.value ?? ""

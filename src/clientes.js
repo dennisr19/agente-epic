@@ -117,6 +117,7 @@ export async function preguntar(env, correo, texto, idioma, usuario, ahora) {
     await env.DB.prepare("DELETE FROM agente_preguntas WHERE codigo = ?").bind(codigo).run()
     throw error
   }
+  await env.DB.prepare("UPDATE agente_correos SET atendido_en = ?, atendido_por = ? WHERE atendido_en IS NULL AND lower(json_extract(datos, '$.correo')) = ?").bind(ahora, usuario, destino).run()
 }
 
 export const leerAjuste = (env, clave) => env.DB.prepare("SELECT * FROM agente_ajustes WHERE clave = ?").bind(clave).first()

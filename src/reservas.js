@@ -1,5 +1,5 @@
 import { loNuevo, solicitudDe } from "./clientes.js"
-import { empujar } from "./empuje.js"
+import { timbrar } from "./empuje.js"
 import { leerReserva } from "./ia.js"
 import { refrescar } from "./refrescar.js"
 import { simplificar } from "./texto.js"
@@ -178,6 +178,30 @@ function crear(env, correo, datos, tour, hotel, ahora, solicitud) {
   ])
 }
 
+/** Lo que no viene de la página: un cliente que contesta, o alguien que pide un tour escribiendo directo. Lo demás se descarta sin guardar su texto. */
+async function sinFormulario(env, correo, tours, ahora) {
+  const descartar = (motivo) =>
+    env.DB.batch([cerrar(env, correo.id, "descartado", motivo, null, null, ahora), env.DB.prepare("UPDATE agente_correos SET cuerpo = '' WHERE id = ?").bind(correo.id)])
+  if (!correo.remitente || autorizado(env, correo.remitente) || /^(no-?reply|noreply|mailer-daemon|postmaster|notifications?)\b/.test(correo.remitente)) return descartar("Es una respuesta o un reenvío.")
+  const previa = await env.DB.prepare(
+    "SELECT datos FROM agente_correos WHERE lower(json_extract(datos, '$.correo')) = ? AND id <> ? AND recibido_en <= ? ORDER BY recibido_en DESC LIMIT 1",
+  )
+    .bind(correo.remitente, correo.id, correo.recibido_en)
+    .first()
+  if (previa) {
+    const datos = { ...JSON.parse(previa.datos), tipo: "respuesta", respuesta: loNuevo(correo.cuerpo).slice(0, 600) }
+    // El dueño ya tiene ese correo en su buzón: aquí suena en el teléfono, sin mandarle otro.
+    await cerrar(env, correo.id, "revisar", "El cliente escribió otra vez.", datos, null, ahora).run()
+    return env.DB.prepare("UPDATE agente_correos SET avisado_en = ? WHERE id = ?").bind(ahora, correo.id).run()
+  }
+  const datos = await leerReserva(env, correo)
+  if (datos?.tipo !== "reserva" || !datos.tours.length) return descartar("No es una solicitud de tour.")
+  datos.tour_id = buscar(tours, datos.tours[0])?.id ?? null
+  datos.correo = correo.remitente
+  datos.cliente ??= correo.remitente
+  await cerrar(env, correo.id, "revisar", "Escribió directo al correo, sin pasar por la página.", datos, null, ahora).run()
+}
+
 /** Cada correo termina en una reserva, en el aviso al dueño o descartado por publicidad. */
 export async function procesarCorreos(env, ahora) {
   if (!env.OPENROUTER_API_KEY) return
@@ -196,9 +220,12 @@ export async function procesarCorreos(env, ahora) {
     if (!/^\s*new reservation/i.test(correo.asunto)) {
       solicitud = await solicitudDe(env, correo)
       const problema = solicitud && motivoDeRespuesta(correo, solicitud)
-      if (!solicitud || problema) {
-        const previos = solicitud && JSON.parse(solicitud.datos)
-        await cerrar(env, correo.id, problema ? "revisar" : "descartado", problema ?? "Es una respuesta o un reenvío.", previos, null, ahora).run()
+      if (problema) {
+        await cerrar(env, correo.id, "revisar", problema, JSON.parse(solicitud.datos), null, ahora).run()
+        continue
+      }
+      if (!solicitud) {
+        await sinFormulario(env, correo, tours.results, ahora)
         continue
       }
       await env.DB.prepare("UPDATE agente_preguntas SET respondida_en = ? WHERE codigo = ?").bind(ahora, solicitud.codigo).run()
@@ -215,7 +242,7 @@ export async function procesarCorreos(env, ahora) {
       await cerrar(env, correo.id, "descartado", "Publicidad.", datos, null, ahora).run()
       continue
     }
-    if (/^(test|prueba|asdf)( (test|prueba|asdf))*$/.test(simplificar(datos?.cliente ?? ""))) {
+    if (/^((test|prueba)\b|asdf( asdf)*$)/.test(simplificar(datos?.cliente ?? ""))) {
       await cerrar(env, correo.id, "descartado", "Es una prueba del formulario.", datos, null, ahora).run()
       continue
     }
@@ -226,7 +253,9 @@ export async function procesarCorreos(env, ahora) {
     else {
       await crear(env, correo, datos, tour, buscar(hoteles.results, datos.hotel), ahora, solicitud)
       await refrescar(env)
-      await empujar(env, { titulo: "Nueva reserva de la página", texto: `${datos.cliente}, ${datos.personas} pax. ${tour.name}, ${fechaLegible(datos.fecha)}, ${datos.hora}.`, url: "/asistente?ingresadas", etiqueta: correo.id })
+      // Ya sonó con la reserva hecha: si nadie le confirma al cliente, vuelve a sonar con los que esperan.
+      await timbrar(env, { titulo: `Reserva de la página: ${datos.cliente}`, texto: `${datos.personas} pax. ${tour.name}, ${fechaLegible(datos.fecha)}, ${datos.hora}. Ya está en Epic. Falta confirmarle al cliente.`, url: `/asistente?control=${correo.id}`, etiqueta: "clientes" })
+      await env.DB.prepare("UPDATE agente_correos SET sono_en = ?, avisos = 1 WHERE id = ?").bind(ahora, correo.id).run()
     }
   }
 }
