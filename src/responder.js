@@ -5,8 +5,6 @@ import { simplificar } from "./texto.js"
 import { enCostaRica, momentoSalida, sumarDias } from "./tiempo.js"
 import { delCatalogo, estaCerrado, hechosDe } from "./tours.js"
 
-/** Si los precios ya llevan el 13% de impuesto: `true`, `false`, o `null` mientras el dueño no lo diga. */
-const IMPUESTO_INCLUIDO = null
 const GRUPO = 8
 const DIA = 86_400_000
 
@@ -140,14 +138,16 @@ export const idiomaDe = (filas) => {
   return dicho ?? (filas.some(({ cuerpo }) => /spanish site|sitio en espa/i.test(cuerpo)) ? "es" : "en")
 }
 
-/** El catálogo con precios y los hoteles, una vez para todos los clientes. */
+/** El catálogo con precios, los hoteles y lo que el dueño ya aclaró: `impuesto` es `undefined` mientras no diga si el 13% va incluido. */
 export async function fuentes(env) {
-  const [tours, hoteles] = await env.DB.batch([
+  const [tours, hoteles, ajustes] = await env.DB.batch([
     env.DB.prepare("SELECT id, name, price_cents FROM tours WHERE organization_id = ? AND active = 1").bind(env.ORGANIZACION_ID),
     env.DB.prepare("SELECT id, name FROM hotels WHERE organization_id = ? AND active = 1").bind(env.ORGANIZACION_ID),
+    env.DB.prepare("SELECT clave, valor FROM agente_ajustes WHERE clave IN ('impuesto_incluido', 'vale_precio_epic')"),
   ])
+  const dicho = Object.fromEntries(ajustes.results.map(({ clave, valor }) => [clave, valor === "si"]))
   const horas = new Map()
-  return { tours: tours.results, hoteles: hoteles.results, horas: (tour) => horas.get(tour.id) ?? horas.set(tour.id, horasDe(env, tour)).get(tour.id) }
+  return { impuesto: dicho.impuesto_incluido, valeEpic: dicho.vale_precio_epic, tours: tours.results, hoteles: hoteles.results, horas: (tour) => horas.get(tour.id) ?? horas.set(tour.id, horasDe(env, tour)).get(tour.id) }
 }
 
 /**
@@ -180,8 +180,9 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     }
     const precio = una.tour.price_cents / 100
     const hechos = hechosDe(una.tour)
+    const distinto = !de.valeEpic && hechos?.web && hechos.web !== precio
     if (!precio) porque.push(`${una.tour.name} no tiene precio en Epic.`)
-    else if (hechos?.web && hechos.web !== precio) porque.push(`${una.tour.name} cuesta US$${hechos.web} en la página y US$${precio} en Epic. No puse el precio.`)
+    else if (distinto) porque.push(`${una.tour.name} cuesta US$${hechos.web} en la página y US$${precio} en Epic. No puse el precio.`)
     if (!hechos?.incluye) porque.push(`No sé qué incluye ${una.tour.name}.`)
     if (una.fecha && !momentoSalida(una.fecha, "12:00")) porque.push("La fecha no es válida.")
     else if (una.fecha && momentoSalida(una.fecha, "12:00") - ahora < DIA) porque.push(una.fecha < hoy ? "La fecha ya pasó." : "El tour es hoy o mañana.")
@@ -189,7 +190,7 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     if (!usuales.length) porque.push(`${una.tour.name} no tiene una hora habitual en Epic.`)
     const cerca = una.hora && usuales.find((hora) => Math.abs(minutos(hora) - minutos(una.hora)) <= 15)
     if (una.hora && !cerca) porque.push(`Pide las ${una.hora} y ${una.tour.name} no suele salir a esa hora.`)
-    pedidos.push({ ...una, hoy, fecha: momentoSalida(una.fecha ?? "", "12:00") ? una.fecha : null, cerrado: estaCerrado(una.tour, una.fecha), precio: precio && (!hechos?.web || hechos.web === precio) ? precio : null, horas: cerca ? [una.hora] : usuales })
+    pedidos.push({ ...una, hoy, fecha: momentoSalida(una.fecha ?? "", "12:00") ? una.fecha : null, cerrado: estaCerrado(una.tour, una.fecha), precio: distinto ? null : precio || null, horas: cerca ? [una.hora] : usuales })
   }
   // Si pidió el parque un martes y también otro día, queda el día que sí abre.
   for (const una of pedidos.filter(({ cerrado }) => cerrado)) {
@@ -203,7 +204,7 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
   for (const { motivo } of abiertas) if (motivo && !/^(Falta:|Pide varios tours|El cliente escribió otra vez|El parque cierra)/.test(motivo)) porque.push(motivo)
   const preguntas = new Set(filas.flatMap(({ datos }) => datos.preguntas ?? []))
   if (preguntas.has("otra") || preguntas.has("guia")) porque.push("Pregunta algo que este correo no contesta. Léelo antes de enviar.")
-  if (preguntas.has("precio") && IMPUESTO_INCLUIDO === null && pedidos.length) porque.push("Pregunta el precio final y falta saber si lleva el 13% de impuesto.")
+  if (preguntas.has("precio") && de.impuesto === undefined && pedidos.length) porque.push("Pregunta el precio final y falta saber si lleva el 13% de impuesto.")
   if (abiertas.some(({ datos }) => datos.tipo === "respuesta") && !ultima.preguntas) porque.push("Lee lo que escribió: no pude revisar si este correo lo contesta todo.")
   const personas = pedidos.map((una) => una.personas).find(Boolean) ?? null
   if (personas > GRUPO) porque.push(`Es un grupo de ${personas} personas.`)
@@ -219,7 +220,7 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     personas: pedidos.every((una) => una.personas === personas) ? personas : null, hotel, reservas, pedidos, faltan,
   }
   const final = T[idioma] ? idioma : "en"
-  const conImpuesto = (lengua) => ({ ...partes, impuesto: T[lengua].impuesto[IMPUESTO_INCLUIDO] })
+  const conImpuesto = (lengua) => ({ ...partes, impuesto: T[lengua].impuesto[de.impuesto] })
   return { id: filas.at(-1).id, idioma: final, tema: reservas.length && !pedidos.length ? "reserva" : "solicitud", texto: escribir(final, conImpuesto(final)), es: escribir("es", conImpuesto("es")), porque: [...new Set(porque)] }
 }
 

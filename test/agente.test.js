@@ -483,9 +483,10 @@ test("si confirma sin decir cuál de dos horas, o la inventa la IA, no se regist
   salidas("09:00", 6)
   recibir("q1", { ...completa, hora: null })
   await trabajar(env, TARDE)
-  await preguntar(env, correo("q1"), await listo("q1"), "yo", TARDE)
+  // Escrito a mano, con un solo "AM" para las dos horas.
+  await preguntar(env, correo("q1"), { texto: "Hello Jane, we have 7:40 or 9:00 AM.", idioma: "en" }, "yo", TARDE)
   correos.q2 = respuesta("Yes, book it")
-  ia.q1 = { ...completa, hora: "07:40", acepta: true, preguntas: [] }
+  ia.q1 = { ...completa, hora: "09:00", acepta: true, preguntas: [] }
   await trabajar(env, TARDE + 600_000)
   assert.equal(reservadas().length, 0)
   assert.match(correo("q2").motivo, /La hora no está clara/)
@@ -504,6 +505,8 @@ test("lo que una persona debe ver antes: precio distinto, martes, grupo, mismo t
   const precio = await listo("p1")
   assert.match(precio.porque.join(), /US\$80 en la página y US\$75 en Epic/)
   assert.doesNotMatch(precio.texto, /US\$/)
+  base.exec("INSERT INTO agente_ajustes VALUES ('vale_precio_epic', 'si', 'dueno', 1), ('impuesto_incluido', 'no', 'dueno', 1)")
+  assert.match((await listo("p1")).texto, /US\$75 per person, US\$150 for 2 people.*The 13% tax is not included\./s)
   const martes = await listo("p2")
   assert.match(martes.texto, /closed on Tuesdays, so we cannot go on Tuesday, January 19\. We could take you on Monday, January 18 or Wednesday, January 20\..*What day/s)
   assert.match((await listo("p3")).porque.join(), /grupo de 12/)

@@ -53,7 +53,7 @@ function horaOfrecida(hablado, tour, hora) {
   if (!hablado?.ofrecido) return false
   const nombres = [hechosDe(tour)?.en, hechosDe(tour)?.es, tour.name].filter(Boolean).map((nombre) => nombre.toLowerCase())
   const suyas = hablado.ofrecido.split("\n").filter((linea) => !hablado.varios || nombres.some((nombre) => linea.toLowerCase().includes(nombre))).join("\n")
-  const horas = new Set([...suyas.matchAll(/(\d{1,2}):(\d{2})\s*([ap])\.?\s?m/gi)].map(([, h, m, mitad]) => `${String((Number(h) % 12) + (mitad.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${m}`))
+  const horas = new Set([...suyas.matchAll(/(\d{1,2}):(\d{2})(?:\s*([ap])\.?\s?m)?/gi)].map(([escrita, h, m, mitad]) => (mitad ? `${String((Number(h) % 12) + (mitad.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${m}` : escrita)))
   return horas.size === 1 && horas.has(hora)
 }
 
