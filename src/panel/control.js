@@ -1,9 +1,9 @@
 import { leerAjuste, porPreguntar, preguntar, redactar, SOLICITUDES, tourDe } from "../clientes.js"
 import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
 import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
-import { quienesSuenan } from "../empuje.js"
+import { avisarAlHotel, quienesSuenan } from "../empuje.js"
 import { problemas, semanaPasada } from "../manana.js"
-import { enCostaRica } from "../tiempo.js"
+import { enCostaRica, fechaLegible } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
 import { Aviso } from "./catalogo.js"
 import { cierre } from "./cuentas.js"
@@ -85,9 +85,9 @@ export async function administrarEnlace(env, catalogos, cuerpo, usuario, ahora) 
   return verHoteles(env, catalogos, usuario)
 }
 
-/** "Recibida" solo avisa al hotel. "No se puede" además cancela la reserva, y se puede deshacer en Cambios guardados. */
+/** "Aprobar" le avisa al hotel. "No se puede" además cancela la reserva, y se puede deshacer en Cambios guardados. */
 export async function responderPedido(env, catalogos, { reserva, motivo }, usuario, nombre, ahora) {
-  const fila = await env.DB.prepare("SELECT r.* FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id WHERE r.id = ?").bind(String(reserva)).first()
+  const fila = await env.DB.prepare("SELECT r.*, p.recibido_en FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id WHERE r.id = ?").bind(String(reserva)).first()
   if (!fila) throw new Aviso("No encontré esa reserva.")
   const texto = typeof motivo === "string" ? motivo.trim().slice(0, 300) : null
   if (texto !== null) {
@@ -101,6 +101,13 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
     }
   }
   await marcarRecibido(env, fila.id, nombre, texto, ahora)
+  // Dos toques seguidos no le suenan dos veces a la recepción.
+  if (texto !== null || (!fila.recibido_en && fila.status !== "cancelled"))
+    await avisarAlHotel(env, fila.hotel_id, {
+      titulo: texto === null ? "Reserva aprobada" : "Epic no puede tomar la reserva",
+      texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}${fila.time ? `, ${fila.time}` : ""}.${texto === null ? "" : ` ${texto}`}`,
+      reserva: fila.id, etiqueta: fila.id,
+    })
   return verHoteles(env, catalogos, usuario)
 }
 

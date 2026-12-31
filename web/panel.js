@@ -826,12 +826,12 @@
 
   function filaIngresada(una) {
     const nombre = quienFue(una)
-    const situacion = una.cancelada ? "Cancelada" : una.medio !== "hotel" ? "Confirmada" : una.recibida ? `Recibida por ${una.por ?? "Epic"}` : "Por recibir"
+    const situacion = una.cancelada ? "Cancelada" : una.medio !== "hotel" ? "Confirmada" : una.recibida ? `Aprobada por ${una.por ?? "Epic"}` : "Por aprobar"
     return h("a", { className: "ea-ingreso", href: `/reservas/${una.id}/editar` },
       h("p", {}, h("span", { className: "ea-tenue" }, "Ingresó "), h("strong", { className: "ea-numero" }, horaDe(una.ingresada))),
       h("div", {}, h("strong", {}, `${una.cliente}, ${una.personas} pax`), h("p", {}, [una.tour ?? "Sin tour", fechaLarga(una.fecha), una.hora].filter(Boolean).join(", ")), h("p", { className: "ea-tenue" }, [una.codigo, una.hotel].filter(Boolean).join(", "))),
       h("div", { className: "ea-quien" }, h("span", { className: "ea-cara", "aria-hidden": "true" }, una.quien ? una.quien.split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("") : "?"), h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, MEDIOS[una.medio]))),
-      h("span", { className: una.cancelada ? "ea-falla" : situacion === "Por recibir" ? "ea-aviso" : "ea-tenue" }, situacion))
+      h("span", { className: una.cancelada ? "ea-falla" : situacion === "Por aprobar" ? "ea-aviso" : "ea-tenue" }, situacion))
   }
 
   function pintarIngresadas({ reservas, completa }) {
@@ -1006,7 +1006,7 @@
   // ------------------------------------------------------------- Hoteles
 
   const vistaHoteles = h("div", { className: "ea-hoja" })
-  const RECIBO = { enviada: "Nueva", recibida: "Recibida", cancelada: "Cancelada" }
+  const RECIBO = { enviada: "Nueva", recibida: "Aprobada", cancelada: "Cancelada" }
   const enlaceDe = ({ codigo, hotel }) => `${location.origin}/h/${hotel.normalize("NFD").replace(/[^a-z0-9]+/gi, (signos) => (/^[\u0300-\u036f]+$/.test(signos) ? "" : "-")).replace(/^-|-$/g, "").toLowerCase() || "hotel"}/${codigo}`
 
   const espera = (ms) => {
@@ -1025,8 +1025,8 @@
         h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
         h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `habitación ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
       nueva
-        ? h("span", { className: "ea-opciones" }, accion("Recibida", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
-        : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Recibida"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
+        ? h("span", { className: "ea-opciones" }, accion("Aprobar", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
+        : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Aprobada"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
   }
 
   function filaCambio(una) {
@@ -1037,7 +1037,7 @@
       h("div", { className: "ea-cambio-pedido" }, avisado(una.enviada, una.avisada, una.avisosEnviados), h("strong", {}, mensaje ? `${una.hotel} escribe sobre ${una.cliente}, ${una.personas} pax` : `${una.hotel} pide ${cancela ? "cancelar" : "cambiar"}: ${una.cliente}`),
         h("p", { className: "ea-tenue" }, `${una.codigo}, ${una.tour ?? "sin tour"}, ${fechaLarga(una.fecha)}, ${una.hora ?? "sin hora"}. ${mensaje ? "Escribió" : "Lo pidió"} ${una.quien}, ${momento(una.enviada)}`),
         mensaje ? h("p", { className: "ea-mensaje" }, una.lineas[0].despues) : detalle(una.lineas), una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso))),
-      h("span", { className: "ea-opciones" }, mensaje ? accion("Visto", "solicitud", () => ({ id: una.id }), pintarHoteles) : [accion(cancela ? "Aceptar la cancelación" : "Aceptar el cambio", "solicitud", () => ({ id: una.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() })])), rechazo)
+      h("span", { className: "ea-opciones" }, mensaje ? accion("Visto", "solicitud", () => ({ id: una.id }), pintarHoteles) : [accion(cancela ? "Aprobar la cancelación" : "Aprobar el cambio", "solicitud", () => ({ id: una.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() })])), rechazo)
   }
 
   let hotelVisto = "", porMostrar = new URLSearchParams(location.search).get("hoteles")
@@ -1089,7 +1089,7 @@
     const agente = elegir("Quién gana la comisión", agentes, "", () => {}, "Sin comisión")
     const hotel = elegir("Hotel", hoteles, "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
     vistaHoteles.replaceChildren(
-      seccion(porAtender.length ? `Por atender: ${porAtender.length}` : "Por atender", porAtender.length ? "Lo que más espera va primero. Lo que respondas lo ve el recepcionista en su enlace." : "Todo está respondido. Lo que envíe un hotel aparece aquí y suena en el teléfono.", porAtender),
+      seccion(porAtender.length ? `Por atender: ${porAtender.length}` : "Por atender", porAtender.length ? "Lo que más espera va primero. Lo que respondas le llega al recepcionista." : "Todo está respondido. Lo que envíe un hotel aparece aquí y suena en el teléfono.", porAtender),
       tarjetaAvisos(suenan),
       ...(atendidas.length ? [listaAtendidas(atendidas, [...new Set(atendidas.map(({ hotel }) => hotel))].sort())] : []),
       seccion("Enlace de cada hotel", "Quien tenga el enlace puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
@@ -1097,7 +1097,7 @@
         enlaces.map((uno) => {
           const url = enlaceDe(uno)
           return h("div", { className: "ea-linea" },
-            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${uno.enviadas ? `${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}, la última el ${momento(uno.ultima).replace(/\.$/, "")}` : "todavía no ha enviado reservas"}${uno.tarda ? `. Epic responde en ${tardo(uno.tarda)}` : ""}.`)),
+            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${uno.enviadas ? `${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}, la última el ${momento(uno.ultima).replace(/\.$/, "")}` : "todavía no ha enviado reservas"}${uno.tarda ? `. Epic responde en ${tardo(uno.tarda)}` : ""}. ${uno.aparatos ? `Avisos activos en ${cuenta(uno.aparatos, "aparato", "aparatos")} de recepción` : "Recepción todavía no activa los avisos"}.`)),
             h("span", { className: "ea-opciones" },
               uno.activo ? [
                 boton(navigator.share ? "Compartir" : "Copiar enlace", (evento) => (navigator.share ? navigator.share({ title: `Reservas Epic, ${uno.hotel}`, url }).catch(() => {}) : copiar(url, evento.currentTarget)), "ea-chico"),

@@ -77,13 +77,13 @@ async function enviar(env, firma, aparato, aviso) {
   if (!respuesta.ok) throw new Error(`Aviso HTTP ${respuesta.status} ${(await respuesta.text()).slice(0, 120)}`)
 }
 
-/** Suena en los aparatos con avisos activos, mientras la persona siga en Epic. Nunca detiene lo que lo llama: el correo sigue saliendo aparte. */
-export async function empujar(env, aviso, endpoint = null) {
+/** Manda un aviso a cada aparato de la consulta. Nunca detiene lo que lo llama: el correo sigue saliendo aparte. */
+async function repartir(env, consulta, avisoDe) {
   try {
-    const { results } = await env.DB.prepare(`SELECT * FROM agente_aparatos a WHERE (?1 IS NULL OR endpoint = ?1) AND EXISTS (SELECT 1 FROM "user" u WHERE u.email = a.usuario)`).bind(endpoint).all()
+    const { results } = await consulta.all()
     if (!results.length) return 0
     const firma = await llaves(env)
-    const envios = await Promise.allSettled(results.map((aparato) => enviar(env, firma, aparato, aviso)))
+    const envios = await Promise.allSettled(results.map((aparato) => enviar(env, firma, aparato, avisoDe(aparato))))
     for (const { reason } of envios) if (reason) console.error(JSON.stringify({ evento: "aviso:falla", error: String(reason) }))
     return envios.filter(({ status }) => status === "fulfilled").length
   } catch (error) {
@@ -92,6 +92,24 @@ export async function empujar(env, aviso, endpoint = null) {
   }
 }
 
+/** Suena en los aparatos con avisos activos, mientras la persona siga en Epic. */
+export const empujar = (env, aviso, endpoint = null) =>
+  repartir(env, env.DB.prepare(`SELECT * FROM agente_aparatos a WHERE (?1 IS NULL OR endpoint = ?1) AND EXISTS (SELECT 1 FROM "user" u WHERE u.email = a.usuario)`).bind(endpoint), () => aviso)
+
+/** Le avisa a la recepción de un hotel, solo en los aparatos de sus enlaces encendidos. El aviso abre esa reserva en su enlace. */
+export const avisarAlHotel = (env, hotel, { reserva, ...aviso }, endpoint = null) =>
+  repartir(
+    env,
+    env.DB.prepare(
+      `SELECT a.*, h.name AS hotel FROM agente_aparatos_hotel a JOIN agente_enlaces e ON e.codigo = a.codigo AND e.activo = 1
+       JOIN hotels h ON h.id = e.hotel_id WHERE e.hotel_id = ?1 AND (?2 IS NULL OR a.endpoint = ?2)`,
+    ).bind(hotel, endpoint),
+    ({ codigo, hotel: nombre }) => ({
+      toques: 3, ...aviso,
+      url: `/h/${nombre.normalize("NFD").toLowerCase().replace(/[^a-z0-9 ]/g, "").trim().replace(/ +/g, "-") || "hotel"}/${codigo}${reserva ? `?reserva=${encodeURIComponent(reserva)}` : ""}`,
+    }),
+  )
+
 /** Lo que manda un hotel suena tres veces. Sale un solo mensaje: el teléfono repite el sonido, así nunca llegan tres iguales. */
 export const timbrar = (env, aviso) => empujar(env, { ...aviso, toques: 3 })
 
@@ -99,10 +117,11 @@ export const timbrar = (env, aviso) => empujar(env, { ...aviso, toques: 3 })
 export const quienesSuenan = async (env) =>
   (await env.DB.prepare(`SELECT u.name AS nombre, count(*) AS aparatos FROM agente_aparatos a JOIN "user" u ON u.email = a.usuario GROUP BY u.email ORDER BY u.name`).all()).results
 
-export const quitarAparato = (env, endpoint) => env.DB.prepare("DELETE FROM agente_aparatos WHERE endpoint = ?").bind(String(endpoint)).run()
+export const quitarAparato = (env, endpoint) =>
+  env.DB.batch(["agente_aparatos", "agente_aparatos_hotel"].map((tabla) => env.DB.prepare(`DELETE FROM ${tabla} WHERE endpoint = ?`).bind(String(endpoint))))
 
-/** Devuelve si ese aparato es nuevo, o `null` si sus datos no sirven. */
-export async function guardarAparato(env, { endpoint, keys } = {}, usuario, ahora) {
+/** La dirección del aparato, o `null` si sus datos no sirven. */
+function direccion({ endpoint, keys } = {}) {
   let destino
   try {
     destino = new URL(endpoint)
@@ -110,10 +129,33 @@ export async function guardarAparato(env, { endpoint, keys } = {}, usuario, ahor
   } catch {
     return null
   }
-  if (destino.protocol !== "https:" || destino.port || !SERVICIOS.test(destino.hostname)) return null
-  const previo = await env.DB.prepare("SELECT usuario FROM agente_aparatos WHERE endpoint = ?").bind(destino.href).first()
+  return destino.protocol !== "https:" || destino.port || !SERVICIOS.test(destino.hostname) ? null : destino.href
+}
+
+/** Devuelve si ese aparato es nuevo, o `null` si sus datos no sirven. */
+export async function guardarAparato(env, suscripcion, usuario, ahora) {
+  const endpoint = direccion(suscripcion)
+  if (!endpoint) return null
+  const { keys } = suscripcion
+  const previo = await env.DB.prepare("SELECT usuario FROM agente_aparatos WHERE endpoint = ?").bind(endpoint).first()
   await env.DB.prepare("INSERT OR REPLACE INTO agente_aparatos (endpoint, usuario, p256dh, auth, creado_en) VALUES (?, ?, ?, ?, ?)")
-    .bind(destino.href, usuario, keys.p256dh, keys.auth, ahora)
+    .bind(endpoint, usuario, keys.p256dh, keys.auth, ahora)
     .run()
-  return { nuevo: previo?.usuario !== usuario, endpoint: destino.href }
+  return { nuevo: previo?.usuario !== usuario, endpoint }
+}
+
+const APARATOS_POR_ENLACE = 30
+/** Lo mismo para la recepción de un hotel. Se quedan los últimos 30 aparatos de cada enlace. */
+export async function guardarAparatoHotel(env, suscripcion, codigo, recepcionista, ahora) {
+  const endpoint = direccion(suscripcion)
+  if (!endpoint) return null
+  const { keys } = suscripcion
+  const previo = await env.DB.prepare("SELECT codigo FROM agente_aparatos_hotel WHERE endpoint = ?").bind(endpoint).first()
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR REPLACE INTO agente_aparatos_hotel (endpoint, codigo, recepcionista, p256dh, auth, creado_en) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(endpoint, codigo, recepcionista, keys.p256dh, keys.auth, ahora),
+    env.DB.prepare("DELETE FROM agente_aparatos_hotel WHERE codigo = ?1 AND endpoint NOT IN (SELECT endpoint FROM agente_aparatos_hotel WHERE codigo = ?1 ORDER BY creado_en DESC, rowid DESC LIMIT ?2)")
+      .bind(codigo, APARATOS_POR_ENLACE),
+  ])
+  return { nuevo: previo?.codigo !== codigo, endpoint }
 }

@@ -34,7 +34,8 @@ addEventListener("push", (evento) => {
         await mostrar()
       }
     } catch {}
-    await fetch("/api/agente/avisos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sono: { sonaron, quedan } }) }).catch(() => {})
+    // La recepción de un hotel no tiene sesión de Epic: su aparato no informa.
+    if (new URL(registration.scope).pathname === "/") await fetch("/api/agente/avisos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sono: { sonaron, quedan } }) }).catch(() => {})
   })())
 })
 addEventListener("notificationclick", (evento) => {
@@ -56,6 +57,9 @@ export const ENCABEZADO =
 /** Son públicos: el teléfono los pide sin la sesión de la persona. */
 export async function archivoDeLaApp(ruta) {
   if (ruta === "/api/agente/epic.webmanifest") return new Response(MANIFIESTO, { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
+  // El ícono de cada hotel abre su propio enlace.
+  const [, hotel] = /^\/api\/agente\/(h\/[^/]+\/\w+)\.webmanifest$/.exec(ruta) ?? []
+  if (hotel) return new Response(JSON.stringify({ ...JSON.parse(MANIFIESTO), id: `/${hotel}`, name: "Epic Tours", short_name: "Epic Tours", start_url: `/${hotel}`, scope: "/h/" }), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
   if (ruta === "/api/agente/avisos.js")
     return new Response(AVISADOR, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" } })
   const lado = Number(/^\/api\/agente\/icono-(180|192|512)\.png$/.exec(ruta)?.[1])

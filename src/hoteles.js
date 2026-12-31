@@ -3,7 +3,7 @@ import { Aviso } from "./panel/catalogo.js"
 import { anotarEntradas, entraAlParque, leerFoto, validarEntradas } from "./panel/entradas.js"
 import { dolares } from "./panel/valores.js"
 import { refrescar } from "./refrescar.js"
-import { timbrar } from "./empuje.js"
+import { avisarAlHotel, guardarAparatoHotel, llavePublica, quitarAparato, timbrar } from "./empuje.js"
 import { anotarAviso, avisarOtraVez } from "./insistir.js"
 import { COLUMNAS, comoSolicitud, pedirCambio, ULTIMA } from "./solicitudes.js"
 import { escaparHtml, simplificar, sinDocumentos } from "./texto.js"
@@ -213,8 +213,8 @@ export async function avisarPedidos(env, ahora) {
       html: [
         fila.aviso ? `<p><b>${escaparHtml(fila.aviso)}</b></p>` : "",
         `<ul>${datos.map(([nombre, valor]) => `<li><b>${nombre}:</b> ${escaparHtml(valor)}</li>`).join("")}</ul>`,
-        `<p><a href="${escaparHtml(env.PANEL)}?hoteles=${encodeURIComponent(fila.reserva_id)}"><b>Abrirla y marcarla como recibida</b></a></p>`,
-        "<p>Ya está guardada en Epic. El recepcionista ve en su enlace cuando la marcas.</p>",
+        `<p><a href="${escaparHtml(env.PANEL)}?hoteles=${encodeURIComponent(fila.reserva_id)}"><b>Abrirla y aprobarla</b></a></p>`,
+        "<p>Ya está guardada en Epic. Al recepcionista le avisamos cuando la apruebes.</p>",
       ].join(""),
     })
     await env.DB.prepare("UPDATE agente_pedidos SET avisado_en = ? WHERE reserva_id = ?").bind(ahora, fila.reserva_id).run()
@@ -226,7 +226,8 @@ export async function verPedidos(env) {
   const [pedidos, enlaces] = await Promise.all([
     env.DB.prepare(`${PEDIDOS} ORDER BY p.recibido_en IS NOT NULL OR r.status = 'cancelled', p.enviado_en DESC LIMIT 200`).all(),
     env.DB.prepare(
-      `SELECT e.codigo, e.activo, h.name AS hotel, a.name AS agente, count(p.id) AS enviadas, max(p.enviado_en) AS ultima, avg(p.recibido_en - p.enviado_en) AS tarda
+      `SELECT e.codigo, e.activo, h.name AS hotel, a.name AS agente, count(p.id) AS enviadas, max(p.enviado_en) AS ultima, avg(p.recibido_en - p.enviado_en) AS tarda,
+         (SELECT count(*) FROM agente_aparatos_hotel x WHERE x.codigo = e.codigo) AS aparatos
        FROM agente_enlaces e JOIN hotels h ON h.id = e.hotel_id LEFT JOIN agents a ON a.id = e.agente_id
        LEFT JOIN (SELECT r.id, q.codigo, q.enviado_en, q.recibido_en FROM agente_pedidos q JOIN reservations r ON r.id = q.reserva_id) p ON p.codigo = e.codigo
        WHERE h.organization_id = ? GROUP BY e.codigo ORDER BY e.activo DESC, h.name`,
@@ -280,6 +281,23 @@ async function leerFotoHotel(env, enlace, { foto, fecha }, ahora) {
   return { pasajero: await leerFoto(env, foto, momentoSalida(String(fecha), "12:00") ? fecha : hoy, ahora) }
 }
 
+/** Activa o quita los avisos en el aparato de un recepcionista. Sin suscripción, entrega la llave para crearla. */
+async function avisosHotel(env, enlace, { avisos, recepcionista }, ahora) {
+  if (avisos.quitar) {
+    await env.DB.prepare("DELETE FROM agente_aparatos_hotel WHERE endpoint = ? AND codigo = ?").bind(String(avisos.quitar), enlace.codigo).run()
+    return {}
+  }
+  if (!avisos.suscripcion) return { llave: await llavePublica(env) }
+  const aparato = await guardarAparatoHotel(env, avisos.suscripcion, enlace.codigo, limpio(recepcionista, 60), ahora)
+  if (!aparato) throw new Aviso("Este aparato no acepta avisos.")
+  const prueba = { titulo: "Avisos activados", texto: `Aquí sabrás cuando Epic responda una reserva de ${enlace.hotel}.`, etiqueta: "prueba", toques: 1 }
+  if (aparato.nuevo && !(await avisarAlHotel(env, enlace.hotel_id, prueba, aparato.endpoint))) {
+    await quitarAparato(env, aparato.endpoint)
+    throw new Aviso("El aviso de prueba no salió. Inténtalo otra vez en un momento.")
+  }
+  return {}
+}
+
 const responder = (datos, estado = 200) => Response.json(datos, { status: estado, headers: { "Cache-Control": "no-store" } })
 
 /** La única puerta sin sesión de Epic: el código del enlace solo da acceso a lo de ese hotel. */
@@ -291,6 +309,7 @@ export async function atenderHotel(env, peticion, ahora = Date.now()) {
     if (peticion.method === "GET") return responder({ ...(await verHotel(env, enlace)), tours: await toursDe(env, enlace.hotel_id), hoy: enCostaRica(ahora).fecha })
     if (peticion.method !== "POST" || peticion.headers.get("origin") !== url.origin) return responder({ error: "No permitido" }, 403)
     const cuerpo = await peticion.json()
+    if (cuerpo.avisos) return responder(await avisosHotel(env, enlace, cuerpo, ahora))
     if (cuerpo.recordar) {
       await avisarOtraVez(env, enlace, cuerpo.recordar, ahora)
       return responder(await verHotel(env, enlace))

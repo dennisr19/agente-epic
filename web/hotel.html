@@ -8,6 +8,10 @@
 <meta property="og:description" content="Reserva un tour y mira cómo va cada reserva de tu hotel.">
 <meta property="og:image" content="https://cdn.sanity.io/images/65tupkcz/production/439066460a21cfde5304b838a5a24912d375eafa-3936x2624.jpg?w=1200&h=630&fit=crop">
 <meta name="apple-mobile-web-app-title" content="Epic Tours">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="/api/agente/icono-180.png">
+<link rel="manifest" id="manifiesto">
 <meta name="theme-color" content="#0c0a09">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..900&display=swap">
@@ -137,6 +141,11 @@ article > .pie { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-item
 .pedida { grid-column: 1 / -1; margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; border-radius: 14px; background: var(--alta); font-size: 15px; }
 .pedida > div { flex: 1 1 200px; } .pedida b { display: block; }
 .pedida .suave { background: var(--linea); }
+.llamado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 22px; padding: 16px 18px; border-radius: 18px; border: 1px solid var(--lima); background: var(--carta); }
+.llamado > p { flex: 1 1 230px; } .llamado b { display: block; }
+.llamado.activos { border-color: var(--linea); padding-block: 8px; }
+.boleto .pedida { margin: 0 20px 20px; }
+dialog ol { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
 dialog { width: min(480px, 100vw); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--linea); border-radius: 26px 26px 0 0; background: var(--carta); color: inherit; overflow-y: auto; }
 dialog::backdrop { background: rgb(12 10 9 / .75); }
 dialog form { display: grid; gap: 16px; }
@@ -180,6 +189,7 @@ dialog .fila > * { flex: 1; }
   <nav role="tablist" hidden><button type="button" role="tab" id="ir-nueva" aria-selected="true">Nueva reserva</button><button type="button" role="tab" id="ir-lista" aria-selected="false">Reservas del hotel</button></nav>
 </div></header>
 <main class="ancho">
+<aside class="llamado" id="llamado" hidden></aside>
 <section id="entrada" hidden>
   <div><h2>¿Quién está en recepción?</h2><p class="tenue">Tu nombre sale en cada reserva que envíes.</p></div>
   <div class="fila" id="conocidos"></div>
@@ -216,13 +226,18 @@ dialog .fila > * { flex: 1; }
 <section id="reservas" class="lista" hidden></section>
 <dialog id="cambio" aria-labelledby="cambio-titulo"><form novalidate>
   <div><h2 id="cambio-titulo"></h2><p class="tenue" id="cambio-actual"></p></div>
-  <div class="fila" id="cambio-tipo"><button type="button" class="opcion" value="mensaje">Escribir</button><button type="button" class="opcion" value="cambiar">Cambiar</button><button type="button" class="opcion" value="cancelar">Cancelar</button></div>
+  <div class="fila" id="cambio-tipo"><button type="button" class="opcion" value="mensaje">Escribir</button><button type="button" class="opcion" value="cambiar">Pedir cambio</button><button type="button" class="opcion" value="cancelar">Pedir cancelación</button></div>
   <div class="fila" id="cambio-ideas"></div>
   <div class="dos" id="cambio-cuando"><label><span class="rotulo">Fecha</span><input type="date" name="fecha"></label><label><span class="rotulo">Hora de recogida</span><input type="time" name="hora"></label></div>
   <label id="cambio-cuantos"><span class="rotulo">Personas</span><input name="personas" inputmode="numeric" maxlength="2" autocomplete="off"></label>
   <label><span class="rotulo" id="cambio-nota"></span><textarea name="nota" maxlength="300"></textarea></label>
   <p class="tenue" id="cambio-aviso"></p><p class="falla" id="cambio-falla" role="alert" hidden></p>
   <div class="fila"><button type="button" class="suave" id="cambio-cerrar">Volver</button><button class="fuerte" id="cambio-enviar"></button></div>
+</form></dialog>
+<dialog id="instalar" aria-labelledby="instalar-titulo"><form method="dialog">
+  <div><h2 id="instalar-titulo">Avisos en el iPhone</h2><p class="tenue">Se hace una sola vez. El iPhone solo deja avisar a las páginas guardadas en la pantalla de inicio.</p></div>
+  <ol><li>Abre este enlace en Safari y toca Compartir, el cuadro con la flecha hacia arriba.</li><li>Toca Agregar a inicio y luego Agregar.</li><li>Abre Epic Tours desde el ícono nuevo y toca Activar avisos.</li></ol>
+  <button class="fuerte">Entendido</button>
 </form></dialog>
 </main>
 <script>
@@ -389,12 +404,12 @@ function limpiar() {
 /** La hora si fue hoy; si no, también el día. */
 const cuando = (ms) => new Date(ms).toLocaleString("es-CR", { ...(Date.now() - ms > 72e6 && { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })
 const ESTADO = {
-  enviada: ({ avisada }) => avisada ? `Epic avisado ${cuando(avisada)} Falta que la reciba.` : "Enviada. Falta que Epic la reciba.",
-  recibida: ({ por }) => `Recibida por ${por ?? "Epic"}`,
+  enviada: ({ avisada }) => `Pendiente de aprobación de Epic${avisada ? `. Avisado ${cuando(avisada)}` : ""}`,
+  recibida: ({ por }) => `Aprobada por ${por ?? "Epic"}`,
   confirmada: () => "Confirmada",
   cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
 }
-/** El mensaje que el recepcionista le pasa al huésped cuando Epic ya tiene la reserva. */
+/** El mensaje que el recepcionista le pasa al huésped cuando Epic ya aprobó la reserva. */
 function paraHuesped({ cliente, tour, fecha, hora, personas, saldo, codigo }) {
   const dia = new Date(fecha + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })
   return [`Hi ${cliente}! Your tour with Epic Adventures is booked.`, "", `Tour: ${tour ?? "To be confirmed"}`, `Date: ${dia}`, `Pick-up: ${hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "AM" : "PM"}` : "to be confirmed"}, ${$("hotel").textContent}`, `Guests: ${personas}`,
@@ -412,7 +427,7 @@ const botonHuesped = (reserva) => Object.assign(nodo("button", "suave", "Enviar 
 const faltan = ({ fecha, hora }) => Date.parse(`${fecha}T${hora ?? "23:59"}:00-06:00`) - Date.now()
 const cambiable = (reserva) => reserva.estado !== "cancelada" && faltan(reserva) > 0
 const escribible = (reserva) => reserva.estado !== "cancelada" && faltan(reserva) > -864e5
-const botonCambio = (reserva) => Object.assign(nodo("button", "suave", "Cambiar o cancelar"), { type: "button", onclick: () => abrirCambio(reserva, "cambiar") })
+const botonCambio = (reserva) => Object.assign(nodo("button", "suave", "Pedir cambio o cancelación"), { type: "button", onclick: () => abrirCambio(reserva, "cambiar") })
 const botonEscribir = (reserva) => Object.assign(nodo("button", "suave", "Escribirle a Epic"), { type: "button", onclick: () => abrirCambio(reserva, "mensaje") })
 /** Si Epic no responde en 5 minutos, el recepcionista puede volver a hacerle sonar el teléfono. */
 const sinRespuesta = ({ estado, avisada, solicitud }) => {
@@ -431,17 +446,18 @@ function botonAvisar(reserva) {
 function pedida(reserva) {
   const { tipo, fecha, hora, personas, nota, estado, por, respuesta } = reserva.solicitud, cancela = tipo === "cancelar", escrito = tipo === "mensaje"
   const caja = nodo("div", "pedida"), texto = nodo("div")
-  const titulo = escrito ? { pendiente: "Le escribiste a Epic", aceptada: respuesta ? `${por ?? "Epic"} respondió` : `${por ?? "Epic"} vio tu mensaje` }[estado] : { pendiente: cancela ? "Pediste cancelarla" : "Pediste un cambio", aceptada: `${por ?? "Epic"} aceptó ${cancela ? "la cancelación" : "el cambio"}`, rechazada: `${por ?? "Epic"} no pudo hacer ${cancela ? "la cancelación" : "el cambio"}` }[estado]
+  const titulo = escrito ? { pendiente: "Le escribiste a Epic", aceptada: respuesta ? `${por ?? "Epic"} respondió` : `${por ?? "Epic"} vio tu mensaje` }[estado] : { pendiente: cancela ? "Pediste cancelarla" : "Pediste un cambio", aceptada: `${por ?? "Epic"} aprobó ${cancela ? "la cancelación" : "el cambio"}`, rechazada: `${por ?? "Epic"} no aprobó ${cancela ? "la cancelación" : "el cambio"}` }[estado]
   const detalle = [fecha && larga(fecha), hora && hora12(hora), personas && contar(personas, "persona", "personas"), nota].filter(Boolean).join(", ")
   texto.append(nodo("b", "", titulo), nodo("span", "tenue", estado === "rechazada" ? respuesta : escrito && respuesta ? respuesta : detalle))
   caja.append(texto)
   if (estado === "pendiente") {
+    if (!escrito) texto.append(nodo("span", "tenue", cancela ? "La reserva sigue activa hasta que Epic lo apruebe." : "La reserva sigue como estaba hasta que Epic lo apruebe."))
     const retirar = Object.assign(nodo("button", "suave", "Retirar"), { type: "button", onclick: async () => {
       retirar.disabled = true
       try { ({ reservas } = await pedir({ solicitud: { reserva: reserva.id, retirar: true }, recepcionista: quien })); pintar() }
       catch (error) { retirar.disabled = false; texto.append(nodo("p", "falla", error.message)) }
     } })
-    caja.append(nodo("span", "estado enviada", reserva.solicitud.avisada ? `Epic avisado ${cuando(reserva.solicitud.avisada)}` : "Esperando a Epic"), ...(sinRespuesta(reserva) ? [botonAvisar(reserva)] : []), retirar)
+    caja.append(nodo("span", "estado enviada", `${escrito ? "Esperando respuesta de Epic" : "Pendiente de aprobación de Epic"}${reserva.solicitud.avisada ? `. Avisado ${cuando(reserva.solicitud.avisada)}` : ""}`), ...(sinRespuesta(reserva) ? [botonAvisar(reserva)] : []), retirar)
   }
   return caja
 }
@@ -469,7 +485,7 @@ function abrirCambio(reserva, tipo) {
   elements.hora.value = hora ?? ""
   elements.personas.value = personas
   elements.nota.value = ""
-  $("cambio-aviso").textContent = `${pronto ? "Falta menos de 24 horas, así que Epic decide si todavía se puede. " : ""}La reserva sigue igual hasta que Epic acepte.`
+  $("cambio-aviso").textContent = `${pronto ? "Falta menos de 24 horas, así que Epic decide si todavía se puede. " : ""}Es una solicitud: la reserva sigue igual hasta que Epic la apruebe.`
   // Con un mensaje sin ver solo queda cambiar o cancelar; si el tour ya salió, solo queda escribir.
   const [escribir, ...otros] = $("cambio-tipo").children
   escribir.hidden = reserva.solicitud?.estado === "pendiente"
@@ -518,14 +534,16 @@ function pintarListo() {
   if (!reserva) return mostrar("reservas")
   const cabeza = nodo("div"), papel = nodo("div", "boleto"), pasos = nodo("div", "pasillo"), botones = nodo("div", "fila"), sello = nodo("div", "sello")
   const cancelada = reserva.estado === "cancelada", recibida = reserva.estado === "recibida"
+  const pedidaCancelar = cancelada && reserva.solicitud?.tipo === "cancelar" && reserva.solicitud.estado === "aceptada"
   sello.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#1a2405" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
-  cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", cancelada ? "Epic no puede con esta" : recibida ? "¡Recibida!" : "¡Reserva enviada!"),
-    nodo("p", "tenue", cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} ya la tiene. Puedes avisarle al huésped.` : `Gracias, ${quien}. Aquí mismo verás cuando Epic la reciba.`))
+  cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", pedidaCancelar ? "Cancelación aprobada" : cancelada ? "Epic no puede con esta" : recibida ? "¡Reserva aprobada!" : "¡Reserva enviada!"),
+    nodo("p", "tenue", pedidaCancelar ? "La reserva quedó cancelada, como la pediste." : cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} la aprobó. Puedes avisarle al huésped.` : `Gracias, ${quien}. Está pendiente de aprobación. Aquí mismo verás cuando Epic la apruebe.`))
   boleto(papel, { ...reserva, deposito: 0, quien: reserva.recepcionista })
-  pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", reserva.avisada ? "hecho" : "espera", reserva.avisada ? `Epic avisado ${cuando(reserva.avisada)}` : "Avisando a Epic"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Falta que la reciba"))
+  pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", reserva.avisada ? "hecho" : "espera", reserva.avisada ? `Epic avisado ${cuando(reserva.avisada)}` : "Avisando a Epic"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", pedidaCancelar ? "Cancelada" : cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Pendiente de aprobación"))
   papel.append(pasos)
+  if (reserva.solicitud) papel.append(pedida(reserva))
   if (sinRespuesta(reserva)) botones.append(botonAvisar(reserva))
-  botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
+  if (anterior) botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
   botones.append(avisable(reserva) ? botonHuesped(reserva) : Object.assign(nodo("button", "suave", "Ver todas"), { type: "button", onclick: () => mostrar("reservas") }))
   botones.append(Object.assign(nodo("button", "suave", "Otro huésped"), { type: "button", onclick: () => mostrar("nueva") }))
   $("listo").replaceChildren(cabeza, papel, botones)
@@ -572,6 +590,7 @@ function mostrar(cual) {
   for (const id of ["entrada", "nueva", "listo", "reservas"]) $(id).hidden = id !== cual
   document.querySelector("nav").hidden = cual === "entrada"
   $("quien").hidden = cual === "entrada"
+  pintarLlamado()
   $("ir-nueva").setAttribute("aria-selected", cual === "nueva")
   $("ir-lista").setAttribute("aria-selected", cual === "reservas")
   if (cual === "reservas") pintarReservas()
@@ -688,6 +707,67 @@ formulario.onsubmit = async (evento) => {
   estado("Enviar reserva", false)
 }
 
+/** Avisos en este aparato: suena cuando Epic aprueba, aunque la página esté cerrada. */
+$("manifiesto").href = "/api/agente" + location.pathname + ".webmanifest"
+const enIphone = /iphone|ipad/i.test(navigator.userAgent) || (/mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1)
+const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true
+const puedeSonar = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
+let suena = false, fallaAvisos = "", callado = 0
+try { callado = Number(localStorage.getItem("avisos-luego")) } catch {}
+const suscripcion = async () => (await navigator.serviceWorker.getRegistration(location.pathname))?.pushManager.getSubscription()
+async function revisarAvisos() {
+  const registro = puedeSonar && Notification.permission === "granted" && (await navigator.serviceWorker.getRegistration(location.pathname).catch(() => null))
+  const actual = registro && registro.scope.endsWith("/h/") && (await registro.pushManager.getSubscription().catch(() => null))
+  suena = Boolean(actual)
+  if (actual) {
+    registro.update().catch(() => {})
+    // Por si el teléfono cambió su dirección de avisos.
+    pedir({ avisos: { suscripcion: actual }, recepcionista: quien }).catch(() => {})
+  }
+  pintarLlamado()
+}
+async function activarAvisos() {
+  if ((await Notification.requestPermission()) !== "granted") throw new Error("Este aparato no dio permiso. Actívalo en los ajustes de notificaciones y vuelve a intentarlo.")
+  const registro = await navigator.serviceWorker.register("/api/agente/avisos.js", { scope: "/h/" })
+  const trabajador = registro.installing ?? registro.waiting
+  if (!registro.active) await new Promise((listo) => trabajador.addEventListener("statechange", () => trabajador.state === "activated" && listo()))
+  const { llave } = await pedir({ avisos: {} })
+  const bytes = Uint8Array.from(atob(llave.replace(/-/g, "+").replace(/_/g, "/")), (letra) => letra.charCodeAt(0))
+  const nueva = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }).catch(() => { throw new Error("Este navegador no dejó activar los avisos. Prueba fuera del modo incógnito, con Chrome, Edge o Safari.") })
+  await pedir({ avisos: { suscripcion: nueva }, recepcionista: quien })
+  suena = true
+}
+async function apagarAvisos() {
+  const actual = await suscripcion()
+  if (actual) {
+    await pedir({ avisos: { quitar: actual.endpoint } })
+    await actual.unsubscribe()
+  }
+  suena = false
+}
+function pintarLlamado() {
+  const caja = $("llamado"), texto = nodo("p")
+  const hacer = (rotulo, clase, tarea) => {
+    const boton = Object.assign(nodo("button", clase, rotulo), { type: "button", onclick: async () => {
+      boton.disabled = true
+      boton.textContent = "Un momento…"
+      fallaAvisos = ""
+      try { await tarea() } catch (error) { fallaAvisos = error.message }
+      pintarLlamado()
+    } })
+    return boton
+  }
+  // Encendidos, solo se menciona junto a las reservas. "Ahora no" lo calla una semana.
+  caja.hidden = pantalla === "entrada" || (suena ? pantalla !== "reservas" : !(puedeSonar || enIphone) || Date.now() - callado < 6048e5)
+  caja.classList.toggle("activos", suena)
+  texto.append(...(suena ? [nodo("span", "tenue", "Los avisos de Epic suenan en este aparato.")] : [nodo("b", "", "Entérate cuando Epic apruebe"), nodo("span", "tenue", "Te avisa en este aparato si aprueba la reserva, el cambio o la cancelación.")]))
+  if (fallaAvisos) texto.append(nodo("span", "falla", fallaAvisos))
+  caja.replaceChildren(texto, ...(suena ? [hacer("Quitar", "suave", apagarAvisos)] : [
+    hacer("Activar avisos", "fuerte", async () => (enIphone && !instalada ? $("instalar").showModal() : activarAvisos())),
+    hacer("Ahora no", "suave", async () => { callado = Date.now(); try { localStorage.setItem("avisos-luego", callado) } catch {} }),
+  ]))
+}
+
 /** Lo que está en pantalla, contando también cuáles ya pueden volver a avisar. */
 let pintado = ""
 const huella = () => JSON.stringify([reservas, reservas.map((una) => Boolean(sinRespuesta(una)))])
@@ -719,6 +799,13 @@ pedir().then((datos) => {
   try { guardado = localStorage.getItem("recepcionista") ?? "" } catch {}
   if (guardado.trim().length > 1) entrar(guardado)
   else pedirNombre()
+  // El aviso del teléfono abre justo esa reserva.
+  const pedidaEnAviso = new URLSearchParams(location.search).get("reserva")
+  if (quien && pedidaEnAviso && reservas.some(({ id }) => id === pedidaEnAviso)) {
+    ultima = pedidaEnAviso
+    mostrar("listo")
+  }
+  revisarAvisos()
 }).catch((error) => { $("saludo").textContent = error.message })
 </script>
 </body>

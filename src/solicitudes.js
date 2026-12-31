@@ -1,5 +1,5 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
-import { timbrar } from "./empuje.js"
+import { avisarAlHotel, timbrar } from "./empuje.js"
 import { anotarAviso } from "./insistir.js"
 import { aprobar, guardarPropuesta, revisarReserva } from "./panel/cambios.js"
 import { Aviso } from "./panel/catalogo.js"
@@ -188,6 +188,14 @@ export async function responderSolicitud(env, { id, motivo }, usuario, nombre, a
     env.DB.prepare("UPDATE agente_pedidos SET recibido_en = ?, recibido_por = ? WHERE reserva_id = ? AND recibido_en IS NULL").bind(ahora, nombre, fila.id),
   ])
   await refrescar(env)
+  const cancela = fila.s_tipo === "cancelar"
+  const cuando = { ...fila, ...(respuesta === null && !mensaje ? operacion(fila).despues : {}) }
+  await avisarAlHotel(env, fila.hotel_id, {
+    titulo: mensaje ? (respuesta ? "Epic respondió tu mensaje" : "Epic vio tu mensaje")
+      : `${cancela ? "Cancelación" : "Cambio"} ${respuesta === null ? (cancela ? "aprobada" : "aprobado") : (cancela ? "no aprobada" : "no aprobado")}`,
+    texto: `${fila.customer_name}, ${cuando.people} pax, ${fechaLegible(cuando.date)}${cuando.time ? `, ${cuando.time}` : ""}.${respuesta ? ` ${respuesta}` : ""}`,
+    reserva: fila.id, etiqueta: fila.s_id,
+  })
 }
 
 export const porResponder = async (env) => (await env.DB.prepare(`SELECT count(*) AS n FROM (${PENDIENTES})`).first()).n

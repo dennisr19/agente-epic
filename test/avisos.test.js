@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createECDH, createDecipheriv, hkdfSync, verify, createPublicKey } from "node:crypto"
 import { beforeEach, test } from "node:test"
 import { archivoDeLaApp } from "../src/aplicacion.js"
-import { empujar, guardarAparato, llavePublica } from "../src/empuje.js"
+import { avisarAlHotel, empujar, guardarAparato, llavePublica } from "../src/empuje.js"
 import { atenderHotel } from "../src/hoteles.js"
 import { insistir } from "../src/insistir.js"
 import { avisarSolicitudes } from "../src/solicitudes.js"
@@ -239,6 +239,7 @@ test("el teléfono suena tres veces y deja un solo aviso; si no puede quitarlo, 
     const oyentes = {}, visibles = [], informes = []
     let veces = 0
     const registro = {
+      scope: "https://epic.test/",
       getNotifications: async () => [...visibles],
       showNotification: async (_, { tag }) => {
         const uno = { tag, close: () => quita && visibles.splice(visibles.indexOf(uno), 1) }
@@ -254,4 +255,50 @@ test("el teléfono suena tres veces y deja un solo aviso; si no puede quitarlo, 
   }
   assert.deepEqual(await recibir(true), { veces: 3, visibles: 1, informe: { sonaron: 3, quedan: 0 } })
   assert.deepEqual(await recibir(false), { veces: 1, visibles: 1, informe: { sonaron: 1, quedan: 1 } })
+})
+
+const alHotel = async (cuerpo) =>
+  (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${codigo}`, { method: "POST", headers: { origin: "https://epic.test" }, body: JSON.stringify(cuerpo) }), AHORA)).json()
+
+test("la recepción recibe un aviso cuando Epic aprueba o rechaza, solo de su hotel", async () => {
+  const mio = telefono("https://web.push.apple.com/recepcion"), dueno = telefono("https://web.push.apple.com/dueno")
+  await guardarAparato(env, dueno.suscripcion, DUENO, AHORA)
+  assert.equal((await alHotel({ avisos: {} })).llave, await llavePublica(env))
+  assert.ok((await alHotel({ avisos: { suscripcion: { ...mio.suscripcion, endpoint: "https://malo.test/a" } }, recepcionista: "Luis" })).aviso)
+  await alHotel({ avisos: { suscripcion: mio.suscripcion }, recepcionista: "Luis" })
+  await alHotel({ avisos: { suscripcion: mio.suscripcion }, recepcionista: "Luis" })
+  assert.deepEqual(empujes.map(({ url }) => url), [mio.suscripcion.endpoint])
+  // Lo que llegó al aparato de la recepción desde la última vez. Al dueño le sigue llegando lo suyo.
+  const llego = () => empujes.splice(0).filter(({ url }) => url === mio.suscripcion.endpoint).map(({ cuerpo }) => mio.abrir(cuerpo))
+  llego()
+
+  const id = "res_hotel_11111111-1111-4111-8111-111111111111"
+  await alHotel({ tour: "t1", fecha: "2027-01-20", hora: "07:30", cliente: "Eva Sol", personas: 2, recepcionista: "Luis", envio: id.slice(10) })
+  assert.deepEqual(llego(), [])
+  await responderPedido(env, catalogos, { reserva: id }, DUENO, "Dennis", AHORA)
+  await responderPedido(env, catalogos, { reserva: id }, DUENO, "Dennis", AHORA)
+  const [aprobada, ...otras] = llego()
+  assert.equal(otras.length, 0)
+  assert.deepEqual([aprobada.titulo, aprobada.url, aprobada.toques], ["Reserva aprobada", `/h/the-falls/${codigo}?reserva=${id}`, 3])
+  await responderPedido(env, catalogos, { reserva: id, motivo: "Ese día no hay guía" }, DUENO, "Dennis", AHORA)
+  assert.match(JSON.stringify(llego()), /Epic no puede tomar la reserva.*Ese día no hay guía/)
+
+  await pedir(cambio)
+  assert.deepEqual([una("r1").date, una("r1").people, llego()], ["2027-01-14", 2, []])
+  const solicitud = () => base.prepare("SELECT id FROM agente_solicitudes WHERE estado = 'pendiente'").get().id
+  await resolverSolicitud(env, catalogos, { id: solicitud(), motivo: "No hay cupo" }, DUENO, "Dennis", AHORA)
+  assert.equal(una("r1").date, "2027-01-14")
+  assert.match(JSON.stringify(llego()), /Cambio no aprobado.*No hay cupo/)
+  await pedir({ reserva: "r1", tipo: "cancelar", nota: "" })
+  assert.equal(una("r1").status, "confirmed")
+  await resolverSolicitud(env, catalogos, { id: solicitud() }, DUENO, "Dennis", AHORA)
+  assert.equal(una("r1").status, "cancelled")
+  assert.equal(llego()[0].titulo, "Cancelación aprobada")
+
+  await administrarEnlace(env, catalogos, { codigo, activo: false }, DUENO, AHORA)
+  assert.equal(await avisarAlHotel(env, "h1", { titulo: "x", texto: "x" }), 0)
+  await administrarEnlace(env, catalogos, { codigo, activo: true }, DUENO, AHORA)
+  assert.equal(await avisarAlHotel(env, "h2", { titulo: "x", texto: "x" }), 0)
+  await alHotel({ avisos: { quitar: mio.suscripcion.endpoint } })
+  assert.equal(await avisarAlHotel(env, "h1", { titulo: "x", texto: "x" }), 0)
 })
