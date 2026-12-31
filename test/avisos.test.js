@@ -39,7 +39,7 @@ const una = (id) => base.prepare("SELECT * FROM reservations WHERE id = ?").get(
 
 beforeEach(async () => {
   ;({ base, env } = preparar())
-  Object.assign(env, { TOQUES: 1, CORREO_DUENO: DUENO, RESEND_API_KEY: "r", PANEL: "https://epic.test/asistente" })
+  Object.assign(env, { CORREO_DUENO: DUENO, RESEND_API_KEY: "r", PANEL: "https://epic.test/asistente" })
   base.exec(`INSERT INTO "user" (id, name, email, organization_id) VALUES ('u1', 'Dennis', '${DUENO}', 'o')`)
   const nueva = base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, hotel_id, guide_id, net_rate_cents, deposit_cents, status) VALUES (?, 'o', ?, ?, ?, ?, ?, 't1', ?, ?, 6000, ?, ?)")
   nueva.run("r1", "T1", "2027-01-14", "07:30", "Ana Mora", 2, "h1", "g1", 2000, "confirmed")
@@ -225,28 +225,33 @@ test("el hotel escribe sobre una reserva y Epic le responde sin tocarla", async 
   assert.deepEqual([una("r1").status, una("r1").note, una("r1").people], ["confirmed", null, 2])
 })
 
-test("lo de un hotel suena tres veces y no hace esperar a quien lo envía", async () => {
-  const mio = telefono("https://web.push.apple.com/abc"), tareas = []
+test("lo de un hotel sale una sola vez y pide sonar tres", async () => {
+  const mio = telefono("https://web.push.apple.com/abc")
   await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
-  Object.assign(env, { TOQUES: undefined, PAUSA_TOQUES: 1, despues: (tarea) => tareas.push(tarea) })
   await pedir({ reserva: "r1", tipo: "mensaje", nota: "El huésped va tarde" })
   assert.equal(empujes.length, 1)
-  await Promise.all(tareas)
-  assert.equal(empujes.length, 3)
-  // La misma etiqueta: el teléfono quita el anterior y deja uno solo.
-  assert.equal(new Set(empujes.map(({ cuerpo }) => mio.abrir(cuerpo).etiqueta)).size, 1)
-  assert.equal(una("r1").note, null)
+  assert.equal(mio.abrir(empujes[0].cuerpo).toques, 3)
 })
 
-test("el teléfono deja un solo aviso por etiqueta", async () => {
-  const oyentes = {}, visibles = []
-  const poner = (titulo, { tag }) => { const uno = { titulo, tag, close: () => visibles.splice(visibles.indexOf(uno), 1) }; visibles.push(uno) }
+test("el teléfono suena tres veces y deja un solo aviso; si no puede quitarlo, no lo repite", async () => {
   const guion = await (await archivoDeLaApp("/api/agente/avisos.js")).text()
-  new Function("addEventListener", "registration", "navigator", guion)((tipo, hacer) => (oyentes[tipo] = hacer), { showNotification: async (...datos) => poner(...datos), getNotifications: async () => [...visibles] }, {})
-  for (const etiqueta of ["a", "a", "b", "a"]) {
+  async function recibir(quita) {
+    const oyentes = {}, visibles = [], informes = []
+    let veces = 0
+    const registro = {
+      getNotifications: async () => [...visibles],
+      showNotification: async (_, { tag }) => {
+        const uno = { tag, close: () => quita && visibles.splice(visibles.indexOf(uno), 1) }
+        veces++
+        visibles.push(uno)
+      },
+    }
+    new Function("addEventListener", "registration", "navigator", "setTimeout", "fetch", guion)((tipo, hacer) => (oyentes[tipo] = hacer), registro, {}, (hacer) => queueMicrotask(hacer), async (_, { body }) => informes.push(JSON.parse(body).sono))
     let espera
-    oyentes.push({ data: { json: () => ({ titulo: etiqueta, etiqueta }) }, waitUntil: (tarea) => (espera = tarea) })
+    oyentes.push({ data: { json: () => ({ titulo: "Nueva reserva", etiqueta: "a", toques: 3 }) }, waitUntil: (tarea) => (espera = tarea) })
     await espera
+    return { veces, visibles: visibles.length, informe: informes[0] }
   }
-  assert.deepEqual(visibles.map(({ tag }) => tag), ["b", "a"])
+  assert.deepEqual(await recibir(true), { veces: 3, visibles: 1, informe: { sonaron: 3, quedan: 0 } })
+  assert.deepEqual(await recibir(false), { veces: 1, visibles: 1, informe: { sonaron: 1, quedan: 1 } })
 })

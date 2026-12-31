@@ -73,9 +73,9 @@ export const conAgente = (epic, panel) => ({
     if (pathname.startsWith("/api/hotel/")) {
       // Epic prepara su caché al atender algo suyo; sin eso, la reserva nueva no se vería en sus páginas.
       if (peticion.method === "POST") await (await epic.fetch(new Request(new URL("/api/auth/get-session", peticion.url)), env, ctx)).arrayBuffer()
-      return atenderHotel({ ...ajustes(env), despues: (tarea) => ctx.waitUntil(tarea) }, peticion)
+      return atenderHotel(ajustes(env), peticion)
     }
-    if (pathname.startsWith("/api/agente/")) return atender(epic, { ...ajustes(env), despues: (tarea) => ctx.waitUntil(tarea) }, peticion, env, ctx)
+    if (pathname.startsWith("/api/agente/")) return atender(epic, ajustes(env), peticion, env, ctx)
     // El cuerpo lo lee Epic; para saber quién es, basta con la cookie.
     const formulario = peticion.method === "POST" && pathname === "/reservas/nueva" && { desde: Date.now(), copia: new Request(peticion.url, { headers: { cookie: peticion.headers.get("cookie") ?? "" } }) }
     const respuesta = await epic.fetch(peticion, env, ctx)

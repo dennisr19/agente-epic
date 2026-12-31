@@ -205,12 +205,17 @@ const rutas = {
   "GET avisos": async ({ env }) => ({ llave: await llavePublica(env) }),
   /** El primer aviso sale al activar: así la persona comprueba en el momento que le suena. */
   async "POST avisos"({ env, usuario, nombre, ahora, cuerpo }) {
+    // El teléfono cuenta cuántas veces sonó y si quitó el aviso anterior.
+    if (cuerpo.sono) {
+      console.log(JSON.stringify({ evento: "aviso:toques", sonaron: Number(cuerpo.sono.sonaron), quedan: cuerpo.sono.quedan ?? null }))
+      return { ok: true }
+    }
     if (cuerpo.quitar) {
       await quitarAparato(env, cuerpo.quitar)
       return {}
     }
     if (cuerpo.probar) {
-      const sonaron = await timbrar(env, { titulo: "Prueba: nueva reserva de un hotel", texto: `Suena tres veces, igual que cuando un hotel mande algo. La envió ${nombre}.`, url: "/asistente?hoteles", etiqueta: `prueba-${ahora}` })
+      const sonaron = await timbrar(env, { titulo: "Prueba: nueva reserva de un hotel", texto: `Un solo mensaje que suena tres veces. La envió ${nombre}.`, url: "/asistente?hoteles", etiqueta: `prueba-${ahora}` })
       if (!sonaron) throw new Aviso("No le llegó a ningún teléfono. Activa los avisos en el tuyo.")
       return { sonaron }
     }

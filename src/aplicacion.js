@@ -11,15 +11,30 @@ const MANIFIESTO = JSON.stringify({
 const AVISADOR = `
 addEventListener("install", () => skipWaiting())
 addEventListener("activate", (evento) => evento.waitUntil(clients.claim()))
+const esperar = (ms) => new Promise((listo) => setTimeout(listo, ms))
 addEventListener("push", (evento) => {
-  const { titulo, texto, url, etiqueta } = evento.data?.json() ?? { titulo: "Epic Adventures", url: "/asistente" }
+  const { titulo, texto, url, etiqueta, toques = 1 } = evento.data?.json() ?? { titulo: "Epic Adventures", url: "/asistente" }
+  const mostrar = () => registration.showNotification(titulo, { body: texto, tag: etiqueta, renotify: Boolean(etiqueta), icon: "/api/agente/icono-192.png", data: url })
+  const iguales = async () => (await registration.getNotifications()).filter((previo) => etiqueta && previo.tag === etiqueta)
   evento.waitUntil((async () => {
-    // El iPhone no reemplaza los avisos con la misma etiqueta: se quita el anterior para que quede uno solo.
-    try {
-      for (const previo of await registration.getNotifications()) if (etiqueta && previo.tag === etiqueta) previo.close()
-    } catch {}
-    await registration.showNotification(titulo, { body: texto, tag: etiqueta, renotify: Boolean(etiqueta), icon: "/api/agente/icono-192.png", data: url })
+    await mostrar()
     await navigator.setAppBadge?.().catch(() => {})
+    if (toques < 2) return
+    // Para volver a sonar se quita el aviso y se pone otra vez. Si el teléfono no lo quita, o la persona ya lo abrió, no se repite.
+    let sonaron = 1, quedan = null
+    try {
+      for (; sonaron < toques; sonaron++) {
+        await esperar(3000)
+        const previos = await iguales()
+        if (!previos.length) break
+        for (const previo of previos) previo.close()
+        await esperar(500)
+        quedan = (await iguales()).length
+        if (quedan) break
+        await mostrar()
+      }
+    } catch {}
+    await fetch("/api/agente/avisos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sono: { sonaron, quedan } }) }).catch(() => {})
   })())
 })
 addEventListener("notificationclick", (evento) => {
