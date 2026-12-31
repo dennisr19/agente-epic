@@ -103,10 +103,10 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
   await marcarRecibido(env, fila.id, nombre, texto, ahora)
   // Dos toques seguidos no le suenan dos veces a la recepción.
   if (texto !== null || (!fila.recibido_en && fila.status !== "cancelled"))
-    await avisarAlHotel(env, fila.hotel_id, {
+    await avisarAlHotel(env, fila, {
       titulo: texto === null ? "Reserva aprobada" : "Epic no puede tomar la reserva",
       texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}${fila.time ? `, ${fila.time}` : ""}.${texto === null ? "" : ` ${texto}`}`,
-      reserva: fila.id, etiqueta: fila.id,
+      etiqueta: fila.id,
     })
   return verHoteles(env, catalogos, usuario)
 }

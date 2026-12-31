@@ -96,19 +96,21 @@ async function repartir(env, consulta, avisoDe) {
 export const empujar = (env, aviso, endpoint = null) =>
   repartir(env, env.DB.prepare(`SELECT * FROM agente_aparatos a WHERE (?1 IS NULL OR endpoint = ?1) AND EXISTS (SELECT 1 FROM "user" u WHERE u.email = a.usuario)`).bind(endpoint), () => aviso)
 
-/** Le avisa a la recepción de un hotel, solo en los aparatos de sus enlaces encendidos. El aviso abre esa reserva en su enlace. */
-export const avisarAlHotel = (env, hotel, { reserva, ...aviso }, endpoint = null) =>
+const enlaceDe = (hotel, codigo) => `/h/${(hotel ?? "reservas").normalize("NFD").toLowerCase().replace(/[^a-z0-9 ]/g, "").trim().replace(/ +/g, "-") || "hotel"}/${codigo}`
+const APARATOS_HOTEL = `SELECT a.*, h.name AS hotel FROM agente_aparatos_hotel a JOIN agente_enlaces e ON e.codigo = a.codigo AND e.activo = 1
+  LEFT JOIN hotels h ON h.id = e.hotel_id`
+
+/** Le avisa a quien mandó una reserva: los aparatos de su hotel o, si entró por el enlace general, solo el que la envió. El aviso abre esa reserva. */
+export const avisarAlHotel = (env, { id, hotel_id }, aviso) =>
   repartir(
     env,
-    env.DB.prepare(
-      `SELECT a.*, h.name AS hotel FROM agente_aparatos_hotel a JOIN agente_enlaces e ON e.codigo = a.codigo AND e.activo = 1
-       JOIN hotels h ON h.id = e.hotel_id WHERE e.hotel_id = ?1 AND (?2 IS NULL OR a.endpoint = ?2)`,
-    ).bind(hotel, endpoint),
-    ({ codigo, hotel: nombre }) => ({
-      toques: 3, ...aviso,
-      url: `/h/${nombre.normalize("NFD").toLowerCase().replace(/[^a-z0-9 ]/g, "").trim().replace(/ +/g, "-") || "hotel"}/${codigo}${reserva ? `?reserva=${encodeURIComponent(reserva)}` : ""}`,
-    }),
+    env.DB.prepare(`${APARATOS_HOTEL} WHERE e.hotel_id = ?1 OR a.aparato = (SELECT p.aparato FROM agente_pedidos p WHERE p.reserva_id = ?2 AND p.codigo = a.codigo)`).bind(hotel_id, id),
+    ({ codigo, hotel }) => ({ ...aviso, toques: 3, url: `${enlaceDe(hotel, codigo)}?reserva=${encodeURIComponent(id)}` }),
   )
+
+/** El primer aviso, para comprobar que ese aparato de verdad los recibe. */
+export const estrenarAparatoHotel = (env, endpoint, aviso) =>
+  repartir(env, env.DB.prepare(`${APARATOS_HOTEL} WHERE a.endpoint = ?`).bind(endpoint), ({ codigo, hotel }) => ({ ...aviso, url: enlaceDe(hotel, codigo) }))
 
 /** Lo que manda un hotel suena tres veces. Sale un solo mensaje: el teléfono repite el sonido, así nunca llegan tres iguales. */
 export const timbrar = (env, aviso) => empujar(env, { ...aviso, toques: 3 })
@@ -144,18 +146,17 @@ export async function guardarAparato(env, suscripcion, usuario, ahora) {
   return { nuevo: previo?.usuario !== usuario, endpoint }
 }
 
-const APARATOS_POR_ENLACE = 30
-/** Lo mismo para la recepción de un hotel. Se quedan los últimos 30 aparatos de cada enlace. */
-export async function guardarAparatoHotel(env, suscripcion, codigo, recepcionista, ahora) {
+/** Lo mismo desde el enlace de un hotel. Se quedan los últimos 30 aparatos de cada enlace, o 500 en el general. */
+export async function guardarAparatoHotel(env, suscripcion, { codigo, aparato }, recepcionista, ahora) {
   const endpoint = direccion(suscripcion)
   if (!endpoint) return null
   const { keys } = suscripcion
   const previo = await env.DB.prepare("SELECT codigo FROM agente_aparatos_hotel WHERE endpoint = ?").bind(endpoint).first()
   await env.DB.batch([
-    env.DB.prepare("INSERT OR REPLACE INTO agente_aparatos_hotel (endpoint, codigo, recepcionista, p256dh, auth, creado_en) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(endpoint, codigo, recepcionista, keys.p256dh, keys.auth, ahora),
+    env.DB.prepare("INSERT OR REPLACE INTO agente_aparatos_hotel (endpoint, codigo, recepcionista, p256dh, auth, creado_en, aparato) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(endpoint, codigo, recepcionista, keys.p256dh, keys.auth, ahora, aparato ?? null),
     env.DB.prepare("DELETE FROM agente_aparatos_hotel WHERE codigo = ?1 AND endpoint NOT IN (SELECT endpoint FROM agente_aparatos_hotel WHERE codigo = ?1 ORDER BY creado_en DESC, rowid DESC LIMIT ?2)")
-      .bind(codigo, APARATOS_POR_ENLACE),
+      .bind(codigo, aparato ? 500 : 30),
   ])
   return { nuevo: previo?.codigo !== codigo, endpoint }
 }

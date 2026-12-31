@@ -55,11 +55,11 @@ export const ENCABEZADO =
   `<link rel="manifest" href="/api/agente/epic.webmanifest"><link rel="apple-touch-icon" href="/api/agente/icono-180.png"><meta name="apple-mobile-web-app-title" content="Epic">`
 
 /** Son públicos: el teléfono los pide sin la sesión de la persona. */
-export async function archivoDeLaApp(ruta) {
+export async function archivoDeLaApp(ruta, aparato = null) {
   if (ruta === "/api/agente/epic.webmanifest") return new Response(MANIFIESTO, { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
-  // El ícono de cada hotel abre su propio enlace.
+  // El ícono abre su propio enlace. En el general lleva el código del aparato, porque la app del iPhone no comparte lo guardado en Safari.
   const [, hotel] = /^\/api\/agente\/(h\/[^/]+\/\w+)\.webmanifest$/.exec(ruta) ?? []
-  if (hotel) return new Response(JSON.stringify({ ...JSON.parse(MANIFIESTO), id: `/${hotel}`, name: "Epic Tours", short_name: "Epic Tours", start_url: `/${hotel}`, scope: "/h/" }), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
+  if (hotel) return new Response(JSON.stringify({ ...JSON.parse(MANIFIESTO), id: `/${hotel}`, name: "Epic Tours", short_name: "Epic Tours", start_url: `/${hotel}${/^[a-f0-9-]{36}$/.test(aparato ?? "") ? `?a=${aparato}` : ""}`, scope: "/h/" }), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } })
   if (ruta === "/api/agente/avisos.js")
     return new Response(AVISADOR, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" } })
   const lado = Number(/^\/api\/agente\/icono-(180|192|512)\.png$/.exec(ruta)?.[1])

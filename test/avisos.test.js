@@ -296,9 +296,67 @@ test("la recepción recibe un aviso cuando Epic aprueba o rechaza, solo de su ho
   assert.equal(llego()[0].titulo, "Cancelación aprobada")
 
   await administrarEnlace(env, catalogos, { codigo, activo: false }, DUENO, AHORA)
-  assert.equal(await avisarAlHotel(env, "h1", { titulo: "x", texto: "x" }), 0)
+  assert.equal(await avisarAlHotel(env, { id: "r1", hotel_id: "h1" }, { titulo: "x", texto: "x" }), 0)
   await administrarEnlace(env, catalogos, { codigo, activo: true }, DUENO, AHORA)
-  assert.equal(await avisarAlHotel(env, "h2", { titulo: "x", texto: "x" }), 0)
+  assert.equal(await avisarAlHotel(env, { id: "r1", hotel_id: "h2" }, { titulo: "x", texto: "x" }), 0)
   await alHotel({ avisos: { quitar: mio.suscripcion.endpoint } })
-  assert.equal(await avisarAlHotel(env, "h1", { titulo: "x", texto: "x" }), 0)
+  assert.equal(await avisarAlHotel(env, { id: "r1", hotel_id: "h1" }, { titulo: "x", texto: "x" }), 0)
+})
+
+test("en el enlace general cada aparato ve, pide y recibe solo lo suyo", async () => {
+  const general = (await administrarEnlace(env, catalogos, { hotel: "*" }, DUENO, AHORA)).enlaces.find(({ general }) => general).codigo
+  const [uno, otro] = ["aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-1111-4111-8111-111111111111"]
+  const desde = async (aparato, cuerpo) =>
+    (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${general}`, {
+      headers: { origin: "https://epic.test", ...(aparato && { "x-aparato": aparato }) }, ...(cuerpo && { method: "POST", body: JSON.stringify(cuerpo) }),
+    }), AHORA)).json()
+  const mio = telefono("https://web.push.apple.com/uno"), ajeno = telefono("https://web.push.apple.com/otro"), dueno = telefono("https://web.push.apple.com/dueno")
+  await guardarAparato(env, dueno.suscripcion, DUENO, AHORA)
+  await desde(uno, { avisos: { suscripcion: mio.suscripcion }, recepcionista: "Luis" })
+  await desde(otro, { avisos: { suscripcion: ajeno.suscripcion }, recepcionista: "Sara" })
+  const llego = (aparato) => empujes.filter(({ url }) => url === aparato.suscripcion.endpoint).map(({ cuerpo }) => aparato.abrir(cuerpo))
+  empujes.length = 0
+
+  base.exec("UPDATE tours SET price_cents = 6000")
+  const inicio = await desde(uno)
+  assert.deepEqual([inicio.general, inicio.hotel, inicio.reservas], [true, null, []])
+  assert.ok(inicio.tours.length && inicio.tours.every(({ precio, deposito }) => !precio && !deposito))
+  const datos = { tour: "t1", fecha: "2027-01-20", hora: "07:30", personas: 2 }
+  assert.match((await desde(null, { ...datos, cliente: "Eva Sol", recepcionista: "Luis", envio: otro })).aviso, /modo privado/)
+  // Una persona sola, sin hotel: queda sin hotel, con su nombre en el aviso y el lugar de recogida.
+  const id = `res_hotel_${uno}`
+  await desde(uno, { ...datos, cliente: "Eva Sol", recepcionista: "Luis", habitacion: "Casa azul, Quepos", envio: uno })
+  assert.deepEqual([una(id).hotel_id, una(id).pickup_point, una(id).agent_id], [null, "Casa azul, Quepos", null])
+  assert.equal(llego(dueno)[0].titulo, "Nueva reserva de Luis")
+  // Con un hotel que Epic conoce queda en ese hotel, aunque lo escriba distinto, y con uno nuevo queda su nombre.
+  await desde(otro, { ...datos, cliente: "Leo Mar", recepcionista: "Sara", empresa: "hotel falls", envio: otro })
+  assert.equal(una(`res_hotel_${otro}`).hotel_id, "h1")
+  const tercera = "cccccccc-1111-4111-8111-111111111111"
+  await desde(otro, { ...datos, cliente: "Ivo Paz", recepcionista: "Sara", empresa: "Villas Nuevas", envio: tercera })
+  assert.deepEqual([una(`res_hotel_${tercera}`).hotel_id, llego(dueno).at(-1).titulo], [null, "Nueva reserva de Villas Nuevas"])
+  assert.match(una(`res_hotel_${tercera}`).note, /Hotel o empresa: Villas Nuevas/)
+
+  assert.deepEqual((await desde(uno)).reservas.map(({ cliente }) => cliente), ["Eva Sol"])
+  assert.deepEqual((await desde(otro)).reservas.map(({ cliente }) => cliente).sort(), ["Ivo Paz", "Leo Mar"])
+  assert.deepEqual((await desde(null)).reservas, [])
+  assert.deepEqual((await desde("%")).reservas, [])
+  const panel = await verHoteles(env, catalogos, DUENO, AHORA)
+  assert.deepEqual(panel.pedidos.map(({ hotel }) => hotel).sort(), ["Luis", "The Falls", "Villas Nuevas"])
+
+  // Nadie pide cambios ni recordatorios de lo ajeno, y lo propio espera la aprobación.
+  const cancelar = { solicitud: { reserva: id, tipo: "cancelar", nota: "" }, recepcionista: "Luis" }
+  assert.ok((await desde(otro, cancelar)).aviso)
+  assert.ok((await desde(otro, { recordar: id })).aviso)
+  empujes.length = 0
+  await desde(uno, cancelar)
+  assert.equal(una(id).status, "confirmed")
+  assert.match(llego(dueno)[0].titulo, /^Luis /)
+  empujes.length = 0
+  await responderPedido(env, catalogos, { reserva: id }, DUENO, "Dennis", AHORA)
+  assert.deepEqual([llego(mio)[0].titulo, llego(mio)[0].url, llego(ajeno)], ["Reserva aprobada", `/h/reservas/${general}?reserva=${id}`, []])
+  await resolverSolicitud(env, catalogos, { id: base.prepare("SELECT id FROM agente_solicitudes").get().id }, DUENO, "Dennis", AHORA)
+  assert.equal(una(id).status, "cancelled")
+  assert.deepEqual([llego(mio).at(-1).titulo, llego(ajeno)], ["Cancelación aprobada", []])
+  const manifiesto = await (await archivoDeLaApp(`/api/agente/h/reservas/${general}.webmanifest`, uno)).json()
+  assert.equal(manifiesto.start_url, `/h/reservas/${general}?a=${uno}`)
 })

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Reservas Epic Adventures</title>
 <meta property="og:title" content="Reservas Epic Adventures">
-<meta property="og:description" content="Reserva un tour y mira cómo va cada reserva de tu hotel.">
+<meta property="og:description" content="Reserva un tour y mira cómo va cada reserva.">
 <meta property="og:image" content="https://cdn.sanity.io/images/65tupkcz/production/439066460a21cfde5304b838a5a24912d375eafa-3936x2624.jpg?w=1200&h=630&fit=crop">
 <meta name="apple-mobile-web-app-title" content="Epic Tours">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -191,20 +191,20 @@ dialog .fila > * { flex: 1; }
 <main class="ancho">
 <aside class="llamado" id="llamado" hidden></aside>
 <section id="entrada" hidden>
-  <div><h2>¿Quién está en recepción?</h2><p class="tenue">Tu nombre sale en cada reserva que envíes.</p></div>
+  <div><h2 id="entrada-titulo">¿Quién está en recepción?</h2><p class="tenue">Tu nombre sale en cada reserva que envíes.</p></div>
   <div class="fila" id="conocidos"></div>
-  <form id="nombrarse"><label><span class="rotulo">Tu nombre</span><input id="nombre" maxlength="60" autocomplete="name" autocapitalize="words"></label><p class="falla" id="sin-nombre" role="alert" hidden>Escribe tu nombre para continuar.</p><button class="fuerte">Entrar</button></form>
+  <form id="nombrarse"><label><span class="rotulo">Tu nombre</span><input id="nombre" maxlength="60" autocomplete="name" autocapitalize="words"></label><label id="de-empresa" hidden><span class="rotulo">Hotel o empresa (opcional)</span><input id="empresa" maxlength="80" autocomplete="organization" autocapitalize="words"></label><p class="falla" id="sin-nombre" role="alert" hidden>Escribe tu nombre para continuar.</p><button class="fuerte">Entrar</button></form>
 </section>
 <form id="nueva" hidden novalidate>
   <div class="campos" style="gap:34px">
     <fieldset id="paso-tour"><h2>¿Qué tour quieren hacer?</h2><div class="tours" id="tours"></div><button type="button" class="suave" id="todos"></button></fieldset>
     <fieldset id="paso-fecha"><h2>¿Qué día?</h2><div class="fila atajos" id="fechas"></div><div class="calendario"><div class="mes"><button type="button" id="mes-antes" aria-label="Mes anterior">‹</button><b id="mes" aria-live="polite"></b><button type="button" id="mes-despues" aria-label="Mes siguiente">›</button></div><div class="dias" id="dias"></div></div></fieldset>
     <fieldset id="paso-hora"><h2>Hora de recogida</h2><div class="fila" id="horas"></div><label class="otra">Otra hora <input type="time" id="otra-hora"></label></fieldset>
-    <div class="campos" id="paso-cliente"><h2>El huésped</h2>
+    <div class="campos" id="paso-cliente"><h2 id="de-quien">El huésped</h2>
       <label><span class="rotulo">Nombre completo</span><input name="cliente" maxlength="120" autocomplete="off" autocapitalize="words"></label>
       <div class="dos">
         <div><label class="rotulo" for="personas">Personas</label><div class="pasos"><button type="button" aria-label="Quitar una persona">−</button><input id="personas" name="personas" type="text" inputmode="numeric" value="2"><button type="button" aria-label="Agregar una persona">+</button></div></div>
-        <label><span class="rotulo">Habitación</span><input name="habitacion" maxlength="40" autocomplete="off"></label>
+        <label id="es-lugar"><span class="rotulo">Habitación</span><input name="habitacion" maxlength="40" autocomplete="off"></label>
       </div>
     </div>
     <fieldset id="pasaportes" hidden><h2>Pasaportes</h2><p class="tenue">El parque los pide para comprar la entrada. La foto no se guarda.</p>
@@ -215,7 +215,7 @@ dialog .fila > * { flex: 1; }
     <div class="campos"><h2>Precio en dólares</h2>
       <div class="dos"><label><span class="rotulo">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
       <label><span class="rotulo">Depósito por persona</span><input name="deposito" inputmode="decimal" autocomplete="off"></label></div>
-      <p class="tenue">El depósito se carga a la habitación. El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
+      <p class="tenue" id="condiciones">El depósito se carga a la habitación. El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
     </div>
     <label><span class="rotulo">Notas</span><textarea name="nota" maxlength="500" placeholder="Alergias, punto de recogida, peticiones"></textarea></label>
   </div>
@@ -246,6 +246,7 @@ const nodo = (etiqueta, clase, texto) => Object.assign(document.createElement(et
 const ruta = "/api/hotel/" + location.pathname.split("/").pop()
 const formulario = $("nueva"), campos = formulario.elements
 const elegido = { tour: null, fecha: null, hora: null }
+let general = false, empresa = "", aparato = ""
 let tours = [], reservas = [], hoy = "", envio = crypto.randomUUID(), pasajeros = [], ultima = null, buscado = "", filtro = "proximas", quien = "", verTodos = false, anterior = null
 
 const mover = (fecha, dias) => new Date(Date.parse(fecha + "T12:00:00Z") + dias * 864e5).toISOString().slice(0, 10)
@@ -258,7 +259,7 @@ const hora12 = (hora) => hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)}
 async function pedir(cuerpo) {
   let respuesta
   try {
-    respuesta = await fetch(ruta, cuerpo && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) })
+    respuesta = await fetch(ruta, { headers: { "X-Aparato": aparato, ...(cuerpo && { "Content-Type": "application/json" }) }, ...(cuerpo && { method: "POST", body: JSON.stringify(cuerpo) }) })
   } catch {
     throw new Error("No hay conexión. Revisa el internet e inténtalo otra vez.")
   }
@@ -266,6 +267,15 @@ async function pedir(cuerpo) {
   if (!respuesta.ok || datos.aviso) throw new Error(datos.aviso ?? datos.error ?? "No se pudo completar. Inténtalo otra vez.")
   return datos
 }
+
+/** En el enlace general cada aparato ve solo lo suyo. El ícono del iPhone trae el código en la dirección. */
+try {
+  const traido = new URLSearchParams(location.search).get("a")
+  aparato = /^[a-f0-9-]{36}$/.test(traido ?? "") ? traido : localStorage.getItem("aparato") ?? crypto.randomUUID()
+  localStorage.setItem("aparato", aparato)
+  // Quien copie la dirección no debe llevarse también estas reservas.
+  if (traido) history.replaceState(null, "", location.pathname)
+} catch {}
 
 /** Las fotos de los tours son las de la página de Epic. Sin internet para la foto, queda el fondo verde. */
 const FOTOS = [
@@ -305,7 +315,7 @@ function escoger(caja, clave, opciones, libre) {
 }
 function pintarTours() {
   const visibles = verTodos ? tours : tours.slice(0, 6)
-  escoger($("tours"), "tour", visibles.map((tour) => [tour.id, "tour", foto(tour.nombre, 480, 500), nodo("b", "", tour.nombre), nodo("span", "", tour.precio ? `$${tour.precio} por persona` : "Precio por confirmar")]))
+  escoger($("tours"), "tour", visibles.map((tour) => [tour.id, "tour", foto(tour.nombre, 480, 500), nodo("b", "", tour.nombre), nodo("span", "", tour.precio ? `$${tour.precio} por persona` : general ? "" : "Precio por confirmar")]))
   $("todos").hidden = visibles.length === tours.length
   $("todos").textContent = `Ver los ${tours.length} tours`
 }
@@ -348,7 +358,7 @@ function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio
   const portada = nodo("div", "foto")
   portada.append(foto(tour, 760, 340), nodo("b", "", tour ?? "Tu próxima aventura"))
   caja.replaceChildren(portada,
-    datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? hora12(hora) : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && ["Habitación", habitacion], codigo && ["Código", codigo]]),
+    datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? hora12(hora) : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && [general ? "Recoger en" : "Habitación", habitacion], codigo && ["Código", codigo]]),
     nodo("div", "corte"),
     datos("cuenta", [precio !== undefined && ["Precio por persona", dolares(precio), deposito > 0 ? "" : "total"], deposito > 0 && ["Depósito por persona", dolares(deposito)], saldo !== null && (deposito > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
   if (nombre) caja.append(firma(codigo ? "Enviada por" : "La envía", nombre))
@@ -410,9 +420,9 @@ const ESTADO = {
   cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
 }
 /** El mensaje que el recepcionista le pasa al huésped cuando Epic ya aprobó la reserva. */
-function paraHuesped({ cliente, tour, fecha, hora, personas, saldo, codigo }) {
+function paraHuesped({ cliente, tour, fecha, hora, personas, saldo, codigo, habitacion }) {
   const dia = new Date(fecha + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })
-  return [`Hi ${cliente}! Your tour with Epic Adventures is booked.`, "", `Tour: ${tour ?? "To be confirmed"}`, `Date: ${dia}`, `Pick-up: ${hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "AM" : "PM"}` : "to be confirmed"}, ${$("hotel").textContent}`, `Guests: ${personas}`,
+  return [`Hi ${cliente}! Your tour with Epic Adventures is booked.`, "", `Tour: ${tour ?? "To be confirmed"}`, `Date: ${dia}`, `Pick-up: ${hora ? `${hora.slice(0, 2) % 12 || 12}:${hora.slice(3)} ${hora < "12" ? "AM" : "PM"}` : "to be confirmed"}${general ? habitacion ? `, ${habitacion}` : "" : `, ${$("hotel").textContent}`}`, `Guests: ${personas}`,
     ...(saldo ? [`Balance per person: ${dolares(saldo / personas)} (13% tax not included)`] : []), "", "You can cancel up to 24 hours before.", `Reservation ${codigo}`].join("\n")
 }
 function compartir(reserva) {
@@ -516,7 +526,7 @@ function ficha(reserva) {
   const caja = nodo("article"), mini = nodo("div", "mini"), centro = nodo("div"), pie = nodo("div", "pie")
   mini.append(foto(reserva.tour, 200, 240))
   centro.append(nodo("span", "hora", hora12(reserva.hora)), nodo("strong", "", reserva.cliente), nodo("span", "", reserva.tour ?? "Tour por confirmar"),
-    nodo("p", "tenue", [contar(reserva.personas, "persona", "personas"), reserva.habitacion && `habitación ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.codigo].filter(Boolean).join(", ")))
+    nodo("p", "tenue", [contar(reserva.personas, "persona", "personas"), reserva.habitacion && `${reserva.general ? "recoger en" : "habitación"} ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.codigo].filter(Boolean).join(", ")))
   pie.append(nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
   if (reserva.recepcionista) pie.append(firma("Enviada por", reserva.recepcionista))
   if (avisable(reserva)) pie.append(botonHuesped(reserva))
@@ -565,7 +575,7 @@ $("reservas").append(cuales, buscar, resultado)
 function pintarReservas() {
   const FILTROS = {
     proximas: ["Próximas", ({ fecha }) => fecha >= hoy, "No hay reservas próximas. Envía la primera desde Nueva reserva."],
-    mias: ["Las mías", ({ recepcionista }) => recepcionista === quien, "Todavía no has enviado reservas con este nombre."],
+    ...(!general && { mias: ["Las mías", ({ recepcionista }) => recepcionista === quien, "Todavía no has enviado reservas con este nombre."] }),
     anteriores: ["Anteriores", ({ fecha }) => fecha < hoy, "Todavía no hay reservas anteriores."],
   }
   cuales.replaceChildren(...Object.entries(FILTROS).map(([clave, [texto]]) => {
@@ -604,7 +614,11 @@ function entrar(nombre) {
   quien = nombre.replace(/\s+/g, " ").trim()
   $("sin-nombre").hidden = quien.length > 1
   if (quien.length < 2) return
-  try { localStorage.setItem("recepcionista", quien) } catch {}
+  if (general) {
+    empresa = $("empresa").value.replace(/\s+/g, " ").trim()
+    $("hotel").textContent = empresa || "Reservas Epic"
+  }
+  try { localStorage.setItem("recepcionista", quien); if (general) localStorage.setItem("empresa", empresa) } catch {}
   const texto = nodo("span")
   texto.append(nodo("b", "", quien), nodo("small", "", "Cambiar"))
   $("quien").replaceChildren(cara(quien), texto)
@@ -617,11 +631,11 @@ function pedirNombre() {
   const nombres = [...new Set(reservas.map(({ recepcionista }) => recepcionista).filter(Boolean))].slice(0, 8)
   $("conocidos").hidden = !nombres.length
   $("conocidos").replaceChildren(...nombres.map((nombre) => {
-    const boton = Object.assign(nodo("button", "opcion"), { type: "button", onclick: () => entrar(nombre) })
+    const boton = Object.assign(nodo("button", "opcion"), { type: "button", onclick: () => { if (general) $("nombre").value = nombre; else entrar(nombre) } })
     boton.append(cara(nombre), nombre)
     return boton
   }))
-  $("nombre").value = ""
+  $("nombre").value = general ? quien : ""
   $("saludo").textContent = "Reserva tours y mira cómo va cada uno"
   mostrar("entrada")
 }
@@ -691,7 +705,7 @@ formulario.onsubmit = async (evento) => {
   avisar("")
   try {
     const datos = Object.fromEntries(["cliente", "personas", "habitacion", "nota", "precio", "deposito"].map((nombre) => [nombre, campos[nombre].value]))
-    ;({ reservas } = await pedir({ ...elegido, ...datos, recepcionista: quien, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
+    ;({ reservas } = await pedir({ ...elegido, ...datos, empresa, recepcionista: quien, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
     ultima = "res_hotel_" + envio
     anterior = { pasajeros, fecha: elegido.fecha, campos: { cliente: datos.cliente, personas: datos.personas, habitacion: datos.habitacion } }
     limpiar()
@@ -708,7 +722,6 @@ formulario.onsubmit = async (evento) => {
 }
 
 /** Avisos en este aparato: suena cuando Epic aprueba, aunque la página esté cerrada. */
-$("manifiesto").href = "/api/agente" + location.pathname + ".webmanifest"
 const enIphone = /iphone|ipad/i.test(navigator.userAgent) || (/mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1)
 const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true
 const puedeSonar = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
@@ -790,8 +803,19 @@ document.addEventListener("visibilitychange", alDia)
 
 pedir().then((datos) => {
   ;({ tours, reservas, hoy } = datos)
-  $("hotel").textContent = datos.hotel
-  document.title = `${datos.hotel}, reservas Epic Adventures`
+  general = Boolean(datos.general)
+  if (general) {
+    $("entrada-titulo").textContent = "¿Cómo te llamas?"
+    $("ir-lista").textContent = "Mis reservas"
+    $("de-quien").textContent = "Quién va al tour"
+    $("condiciones").textContent = "Si no sabes el precio, déjalo vacío y Epic lo confirma. El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes."
+    $("es-lugar").firstElementChild.textContent = "Dónde lo recogemos"
+    Object.assign(campos.habitacion, { maxLength: 120, placeholder: "Hotel o dirección" })
+    try { $("empresa").value = localStorage.getItem("empresa") ?? "" } catch {}
+  } else document.title = `${datos.hotel}, reservas Epic Adventures`
+  $("de-empresa").hidden = !general
+  $("hotel").textContent = datos.hotel ?? "Reservas Epic"
+  $("manifiesto").href = `/api/agente${location.pathname}.webmanifest${general ? `?a=${aparato}` : ""}`
   document.querySelector(".portada").prepend(foto("Manuel Antonio", 1800, 1000))
   limpiar()
   pintarCifras()

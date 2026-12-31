@@ -1007,7 +1007,7 @@
 
   const vistaHoteles = h("div", { className: "ea-hoja" })
   const RECIBO = { enviada: "Nueva", recibida: "Aprobada", cancelada: "Cancelada" }
-  const enlaceDe = ({ codigo, hotel }) => `${location.origin}/h/${hotel.normalize("NFD").replace(/[^a-z0-9]+/gi, (signos) => (/^[\u0300-\u036f]+$/.test(signos) ? "" : "-")).replace(/^-|-$/g, "").toLowerCase() || "hotel"}/${codigo}`
+  const enlaceDe = ({ codigo, hotel, general }) => `${location.origin}/h/${general ? "reservas" : hotel.normalize("NFD").replace(/[^a-z0-9]+/gi, (signos) => (/^[\u0300-\u036f]+$/.test(signos) ? "" : "-")).replace(/^-|-$/g, "").toLowerCase() || "hotel"}/${codigo}`
 
   const espera = (ms) => {
     const minutos = Math.max(0, Math.round((Date.now() - ms) / 60000))
@@ -1023,7 +1023,7 @@
     return h("div", { className: "ea-pedido", "data-reserva": uno.id }, h("div", { className: "ea-linea" },
       h("div", {}, nueva && avisado(uno.enviada, uno.avisada, uno.avisos), h("strong", {}, nueva ? `Reserva de ${uno.hotel}: ${uno.cliente}, ${uno.personas} pax` : `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
         h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
-        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `habitación ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
+        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `${uno.general ? "recoger en" : "habitación"} ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
       nueva
         ? h("span", { className: "ea-opciones" }, accion("Aprobar", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
         : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Aprobada"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
@@ -1087,20 +1087,20 @@
     const porAtender = [...solicitudes.map((una) => [una.enviada, filaCambio(una)]), ...nuevas.map((uno) => [uno.enviada, filaPedido(uno)])].sort(([a], [b]) => a - b).map(([, fila]) => fila)
     const alto = vistaHoteles.scrollTop
     const agente = elegir("Quién gana la comisión", agentes, "", () => {}, "Sin comisión")
-    const hotel = elegir("Hotel", hoteles, "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
+    const hotel = elegir("Hotel", [{ id: "*", nombre: "Enlace general, para todos los demás" }, ...hoteles], "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
     vistaHoteles.replaceChildren(
       seccion(porAtender.length ? `Por atender: ${porAtender.length}` : "Por atender", porAtender.length ? "Lo que más espera va primero. Lo que respondas le llega al recepcionista." : "Todo está respondido. Lo que envíe un hotel aparece aquí y suena en el teléfono.", porAtender),
       tarjetaAvisos(suenan),
       ...(atendidas.length ? [listaAtendidas(atendidas, [...new Set(atendidas.map(({ hotel }) => hotel))].sort())] : []),
-      seccion("Enlace de cada hotel", "Quien tenga el enlace puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
+      seccion("Enlace de cada hotel", "Quien tenga el enlace de un hotel puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
         dueno && h("div", { className: "ea-pie" }, hotel, agente, accion("Crear enlace", "enlace", () => ({ hotel: hotel.value, agente: agente.value }), pintarHoteles, "ea-fuerte")),
         enlaces.map((uno) => {
           const url = enlaceDe(uno)
           return h("div", { className: "ea-linea" },
-            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${uno.enviadas ? `${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}, la última el ${momento(uno.ultima).replace(/\.$/, "")}` : "todavía no ha enviado reservas"}${uno.tarda ? `. Epic responde en ${tardo(uno.tarda)}` : ""}. ${uno.aparatos ? `Avisos activos en ${cuenta(uno.aparatos, "aparato", "aparatos")} de recepción` : "Recepción todavía no activa los avisos"}.`)),
+            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.general ? "Para hoteles, empresas y personas sin enlace propio. Cada quien ve solo lo que envió. " : ""}${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${uno.enviadas ? `${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}, la última el ${momento(uno.ultima).replace(/\.$/, "")}` : "todavía no ha enviado reservas"}${uno.tarda ? `. Epic responde en ${tardo(uno.tarda)}` : ""}. ${uno.aparatos ? `Avisos activos en ${cuenta(uno.aparatos, "aparato", "aparatos")}` : "Nadie ha activado los avisos ahí"}.`)),
             h("span", { className: "ea-opciones" },
               uno.activo ? [
-                boton(navigator.share ? "Compartir" : "Copiar enlace", (evento) => (navigator.share ? navigator.share({ title: `Reservas Epic, ${uno.hotel}`, url }).catch(() => {}) : copiar(url, evento.currentTarget)), "ea-chico"),
+                boton(navigator.share ? "Compartir" : "Copiar enlace", (evento) => (navigator.share ? navigator.share({ title: uno.general ? "Reservas Epic" : `Reservas Epic, ${uno.hotel}`, url }).catch(() => {}) : copiar(url, evento.currentTarget)), "ea-chico"),
                 h("a", { className: "ea-boton ea-chico", href: url, target: "_blank", rel: "noreferrer" }, "Abrir"),
               ] : h("span", { className: "ea-tenue" }, "Apagado"),
               dueno && accion(uno.activo ? "Apagar" : "Encender", "enlace", () => ({ codigo: uno.codigo, activo: !uno.activo }), pintarHoteles, "ea-chico")))

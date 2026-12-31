@@ -9,13 +9,17 @@ const PAUSA_DEL_HOTEL = 5 * MINUTO
 const TOPE = 8
 const DE_NOCHE = ({ hora }) => hora >= "21:00" || hora < "06:00"
 
+/** Solo lo que ese enlace puede ver: lo de su hotel o, en el enlace general, lo que envió ese aparato. Va con `suyo(enlace)`. */
+export const SUYO = "(r.hotel_id = ? OR EXISTS (SELECT 1 FROM agente_pedidos q WHERE q.reserva_id = r.id AND q.codigo = ? AND q.aparato = ?))"
+export const suyo = ({ hotel_id, codigo, aparato }) => [hotel_id, codigo, aparato ?? null]
+
 /** Lo que mandaron los hoteles y nadie en Epic ha respondido: reservas, cambios y mensajes. */
-const ESPERAN = `SELECT x.*, r.customer_name, r.people, r.date, r.time, h.name AS hotel FROM (
+const ESPERAN = `SELECT x.*, r.customer_name, r.people, r.date, r.time, coalesce(p.empresa, h.name, x.recepcionista) AS hotel FROM (
     SELECT 'agente_pedidos' AS tabla, reserva_id AS clave, reserva_id, codigo, recepcionista, enviado_en AS enviada, sono_en, avisos
       FROM agente_pedidos WHERE recibido_en IS NULL
     UNION ALL
     SELECT 'agente_solicitudes', id, reserva_id, codigo, recepcionista, enviada_en, sono_en, avisos FROM agente_solicitudes WHERE estado = 'pendiente'
-  ) x JOIN reservations r ON r.id = x.reserva_id JOIN hotels h ON h.id = r.hotel_id
+  ) x JOIN reservations r ON r.id = x.reserva_id LEFT JOIN hotels h ON h.id = r.hotel_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id
   WHERE r.status <> 'cancelled'`
 
 /** Anota que se avisó, para que el hotel lo vea en su enlace. */
@@ -56,12 +60,12 @@ export async function insistir(env, ahora) {
 
 /** "Avisar otra vez" desde el enlace del hotel. Con una pausa y un tope, para que no se vuelva ruido. */
 export async function avisarOtraVez(env, enlace, reserva, ahora) {
-  const { results } = await env.DB.prepare(`${ESPERAN} AND r.id = ? AND r.hotel_id = ? AND r.organization_id = ? ORDER BY x.enviada DESC LIMIT 1`)
-    .bind(String(reserva), enlace.hotel_id, env.ORGANIZACION_ID)
+  const { results } = await env.DB.prepare(`${ESPERAN} AND r.id = ? AND ${SUYO} AND r.organization_id = ? ORDER BY x.enviada DESC LIMIT 1`)
+    .bind(String(reserva), ...suyo(enlace), env.ORGANIZACION_ID)
     .all()
   const [fila] = results
   if (!fila) throw new Aviso("Epic ya respondió. Actualiza la página para verlo.")
   if (ahora - (fila.sono_en ?? 0) < PAUSA_DEL_HOTEL) throw new Aviso("Epic acaba de recibir el aviso. Espera 5 minutos para enviarle otro.")
   if (fila.avisos >= TOPE) throw new Aviso("Ya se le avisó varias veces. Llama a Epic por teléfono.")
-  await recordarle(env, [fila], ahora, `${enlace.hotel} te avisa otra vez`)
+  await recordarle(env, [fila], ahora, `${fila.hotel} te avisa otra vez`)
 }

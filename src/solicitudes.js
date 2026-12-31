@@ -1,6 +1,6 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
 import { avisarAlHotel, timbrar } from "./empuje.js"
-import { anotarAviso } from "./insistir.js"
+import { anotarAviso, SUYO, suyo } from "./insistir.js"
 import { aprobar, guardarPropuesta, revisarReserva } from "./panel/cambios.js"
 import { Aviso } from "./panel/catalogo.js"
 import { leerReservas, nombreDe } from "./panel/reservas.js"
@@ -33,8 +33,9 @@ const reemplazar = (env, reserva, ahora) =>
 
 /** El hotel pide o escribe; la reserva no cambia hasta que Epic acepta. */
 export async function pedirCambio(env, enlace, { solicitud, recepcionista }, ahora) {
-  const fila = await env.DB.prepare("SELECT * FROM reservations WHERE id = ? AND hotel_id = ? AND organization_id = ?")
-    .bind(String(solicitud.reserva), enlace.hotel_id, env.ORGANIZACION_ID)
+  const fila = await env.DB.prepare(`SELECT r.*, coalesce(p.empresa, h.name, p.recepcionista) AS hotel FROM reservations r LEFT JOIN hotels h ON h.id = r.hotel_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id
+     WHERE r.id = ? AND ${SUYO} AND r.organization_id = ?`)
+    .bind(String(solicitud.reserva), ...suyo(enlace), env.ORGANIZACION_ID)
     .first()
   if (!fila) throw new Aviso("No encontré esa reserva.")
   const quien = recortar(recepcionista, 60)
@@ -76,7 +77,7 @@ export async function pedirCambio(env, enlace, { solicitud, recepcionista }, aho
       .bind(id, fila.id, enlace.codigo, quien, mensaje ? "cambiar" : solicitud.tipo, JSON.stringify(datos), nota || null, ahora),
   ])
   await timbrar(env, {
-    titulo: `${enlace.hotel} ${PIDE[solicitud.tipo]}`,
+    titulo: `${fila.hotel} ${PIDE[solicitud.tipo]}`,
     texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}. ${enPalabras(fila, datos, nota)}`,
     url: `/asistente?hoteles=${fila.id}`, etiqueta: id,
   })
@@ -91,8 +92,8 @@ const enPalabras = (fila, { fecha, hora, personas }, nota) =>
     personas && `Personas: ${fila.people} a ${personas}.`, nota,
   ].filter(Boolean).join(" ")
 
-const PENDIENTES = `SELECT r.*, s.id AS s_id, s.tipo AS s_tipo, s.datos AS s_datos, s.nota AS s_nota, s.recepcionista AS s_quien, s.enviada_en AS s_enviada, s.sono_en AS s_sono, s.avisos AS s_avisos, h.name AS hotel, t.name AS tour
-  FROM agente_solicitudes s JOIN reservations r ON r.id = s.reserva_id JOIN hotels h ON h.id = r.hotel_id LEFT JOIN tours t ON t.id = r.tour_id
+const PENDIENTES = `SELECT r.*, s.id AS s_id, s.tipo AS s_tipo, s.datos AS s_datos, s.nota AS s_nota, s.recepcionista AS s_quien, s.enviada_en AS s_enviada, s.sono_en AS s_sono, s.avisos AS s_avisos, coalesce(p.empresa, h.name, s.recepcionista) AS hotel, t.name AS tour
+  FROM agente_solicitudes s JOIN reservations r ON r.id = s.reserva_id LEFT JOIN hotels h ON h.id = r.hotel_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id LEFT JOIN tours t ON t.id = r.tour_id
   WHERE s.estado = 'pendiente' AND r.status <> 'cancelled'`
 
 export async function avisarSolicitudes(env, ahora) {
@@ -190,11 +191,11 @@ export async function responderSolicitud(env, { id, motivo }, usuario, nombre, a
   await refrescar(env)
   const cancela = fila.s_tipo === "cancelar"
   const cuando = { ...fila, ...(respuesta === null && !mensaje ? operacion(fila).despues : {}) }
-  await avisarAlHotel(env, fila.hotel_id, {
+  await avisarAlHotel(env, fila, {
     titulo: mensaje ? (respuesta ? "Epic respondió tu mensaje" : "Epic vio tu mensaje")
       : `${cancela ? "Cancelación" : "Cambio"} ${respuesta === null ? (cancela ? "aprobada" : "aprobado") : (cancela ? "no aprobada" : "no aprobado")}`,
     texto: `${fila.customer_name}, ${cuando.people} pax, ${fechaLegible(cuando.date)}${cuando.time ? `, ${cuando.time}` : ""}.${respuesta ? ` ${respuesta}` : ""}`,
-    reserva: fila.id, etiqueta: fila.s_id,
+    etiqueta: fila.s_id,
   })
 }
 

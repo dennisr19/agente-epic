@@ -50,15 +50,19 @@ const conPanel = (respuesta, dentro) =>
     })
     .transform(respuesta)
 
+/** Epic sin el agente. Lo publicado desde la computadora ya lo trae dentro: se toma el Epic original para no ponerlo dos veces. */
+const ORIGINAL = Symbol.for("epic.sin-agente")
+export const sinAgente = (epic) => (globalThis[ORIGINAL] ??= epic)
+
 /** Añade el agente al Worker de Epic: su panel y su turno cada 5 minutos, sin tocar lo demás. */
 export const conAgente = (epic, panel) => ({
   ...epic,
   async fetch(peticion, env, ctx) {
-    const { pathname } = new URL(peticion.url)
+    const { pathname, searchParams } = new URL(peticion.url)
     const tipo = { "/api/agente/panel.css": "css", "/api/agente/panel.js": "javascript" }[pathname]
     if (tipo)
       return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
-    const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname))
+    const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname, searchParams.get("a")))
     if (archivo) return archivo
     const [, cual] = /^\/(h\/[^/]+|guia|mapa)\/\w+$/.exec(pathname) ?? []
     if (cual)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { ajustes, conAgente } from "../src/epic.js"
+import { ajustes, conAgente, sinAgente } from "../src/epic.js"
 import { verIngresadas } from "../src/panel/ingresadas.js"
 import { preparar } from "./base.js"
 
@@ -69,4 +69,10 @@ test("anota quién ingresó una reserva en el formulario de Epic", async () => {
   assert.deepEqual([ver("res_nueva").quien, ver("res_nueva").medio, ver("res_vieja").quien, reservas.at(-1).id], ["Ana Mora", "epic", null, "res_vieja"])
   base.exec("DELETE FROM agente_autores; DELETE FROM reservations")
   assert.deepEqual(await enviar("otra"), [])
+})
+
+test("si Epic ya trae el agente, no se pone dos veces", () => {
+  const original = { fetch() {}, scheduled() {} }
+  assert.equal(sinAgente(original), original)
+  assert.equal(sinAgente(conAgente(original)), original)
 })
