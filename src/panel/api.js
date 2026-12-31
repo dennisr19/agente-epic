@@ -9,7 +9,7 @@ import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
 import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "./eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
-import { empujar, guardarAparato, llavePublica, quitarAparato } from "../empuje.js"
+import { empujar, guardarAparato, llavePublica, quitarAparato, timbrar } from "../empuje.js"
 import { cambiarEquipo, enlaceDelMapa, verEnlaceMapa, verMapa } from "../mapa.js"
 import { escuchar } from "./voz.js"
 import { semanaPasada } from "../manana.js"
@@ -210,7 +210,7 @@ const rutas = {
       return {}
     }
     if (cuerpo.probar) {
-      const sonaron = await empujar(env, { titulo: "Prueba de aviso", texto: `La envió ${nombre}. Así te va a llegar lo que manden los hoteles.`, url: "/asistente?hoteles", etiqueta: `prueba-${ahora}` })
+      const sonaron = await timbrar(env, { titulo: "Prueba: nueva reserva de un hotel", texto: `Suena tres veces, igual que cuando un hotel mande algo. La envió ${nombre}.`, url: "/asistente?hoteles", etiqueta: `prueba-${ahora}` })
       if (!sonaron) throw new Aviso("No le llegó a ningún teléfono. Activa los avisos en el tuyo.")
       return { sonaron }
     }

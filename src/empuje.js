@@ -92,6 +92,22 @@ export async function empujar(env, aviso, endpoint = null) {
   }
 }
 
+/** El iPhone no deja que una web escoja su sonido ni su volumen. Lo que manda un hotel suena tres veces seguidas, y en la pantalla queda un solo aviso. */
+export async function timbrar(env, aviso) {
+  const llegaron = await empujar(env, aviso)
+  if (!llegaron) return llegaron
+  const resto = (async () => {
+    for (let toque = 1; toque < (env.TOQUES ?? 3); toque++) {
+      await new Promise((listo) => setTimeout(listo, env.PAUSA_TOQUES ?? 4000))
+      await empujar(env, aviso)
+    }
+  })()
+  // Quien envía la reserva no espera a que terminen de sonar.
+  if (env.despues) env.despues(resto)
+  else await resto
+  return llegaron
+}
+
 /** A quién le suenan los avisos, y en cuántos aparatos. */
 export const quienesSuenan = async (env) =>
   (await env.DB.prepare(`SELECT u.name AS nombre, count(*) AS aparatos FROM agente_aparatos a JOIN "user" u ON u.email = a.usuario GROUP BY u.email ORDER BY u.name`).all()).results

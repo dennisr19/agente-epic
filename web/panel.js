@@ -1057,7 +1057,7 @@
       probar.disabled = false
     })
     return seccion("Avisos en el teléfono", suenan.length
-      ? `Le suenan a ${suenan.map(({ nombre, aparatos }) => `${nombre} (${cuenta(aparatos, "aparato", "aparatos")})`).join(", ")}. Si nadie responde, vuelven a sonar a los 10 y a los 30 minutos. De noche esperan hasta las 6 a. m., salvo que la salida esté cerca.`
+      ? `Le suenan a ${suenan.map(({ nombre, aparatos }) => `${nombre} (${cuenta(aparatos, "aparato", "aparatos")})`).join(", ")}. Cada aviso suena tres veces seguidas. Si nadie responde, vuelven a sonar a los 10 y a los 30 minutos. De noche esperan hasta las 6 a. m., salvo que la salida esté cerca.`
       : "Ningún teléfono tiene los avisos activos. Mientras tanto, solo llega el correo.",
     h("div", { className: "ea-pie" }, suenan.length > 0 && probar, avisosBoton.dataset.activos !== "si" && boton("Activar en este aparato", () => abrirAvisos(), suenan.length ? "" : "ea-fuerte"), estado))
   }
@@ -1418,6 +1418,7 @@
     const actual = puedeSonar && Notification.permission === "granted" ? await suscripcion().catch(() => null) : null
     if (!actual) return marcarAvisos(false)
     marcarAvisos(true)
+    navigator.serviceWorker.getRegistration("/").then((registro) => registro.update()).catch(() => {})
     pedir("avisos", { suscripcion: actual }).catch(() => {})
   }
 

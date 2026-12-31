@@ -1,4 +1,4 @@
-import { empujar } from "./empuje.js"
+import { timbrar } from "./empuje.js"
 import { Aviso } from "./panel/catalogo.js"
 import { enCostaRica, fechaLegible, momentoSalida } from "./tiempo.js"
 
@@ -31,7 +31,7 @@ const lleva = (ms) => {
 
 async function recordarle(env, filas, ahora, titulo) {
   const [una] = filas
-  await empujar(env, {
+  await timbrar(env, {
     titulo: titulo ?? (filas.length > 1 ? `${filas.length} envíos de hoteles sin responder` : `${una.hotel} espera tu respuesta`),
     texto: filas.length > 1
       ? filas.map(({ hotel, customer_name }) => `${hotel}: ${customer_name}`).join(". ")

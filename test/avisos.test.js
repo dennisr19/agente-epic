@@ -39,7 +39,7 @@ const una = (id) => base.prepare("SELECT * FROM reservations WHERE id = ?").get(
 
 beforeEach(async () => {
   ;({ base, env } = preparar())
-  Object.assign(env, { CORREO_DUENO: DUENO, RESEND_API_KEY: "r", PANEL: "https://epic.test/asistente" })
+  Object.assign(env, { TOQUES: 1, CORREO_DUENO: DUENO, RESEND_API_KEY: "r", PANEL: "https://epic.test/asistente" })
   base.exec(`INSERT INTO "user" (id, name, email, organization_id) VALUES ('u1', 'Dennis', '${DUENO}', 'o')`)
   const nueva = base.prepare("INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people, tour_id, hotel_id, guide_id, net_rate_cents, deposit_cents, status) VALUES (?, 'o', ?, ?, ?, ?, ?, 't1', ?, ?, 6000, ?, ?)")
   nueva.run("r1", "T1", "2027-01-14", "07:30", "Ana Mora", 2, "h1", "g1", 2000, "confirmed")
@@ -223,4 +223,30 @@ test("el hotel escribe sobre una reserva y Epic le responde sin tocarla", async 
   const vista = (await (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${codigo}`), AHORA)).json()).reservas.find(({ id }) => id === "r1").solicitud
   assert.deepEqual([vista.estado, vista.por, vista.respuesta], ["aceptada", "Dennis", "Lo esperamos 10 minutos"])
   assert.deepEqual([una("r1").status, una("r1").note, una("r1").people], ["confirmed", null, 2])
+})
+
+test("lo de un hotel suena tres veces y no hace esperar a quien lo envía", async () => {
+  const mio = telefono("https://web.push.apple.com/abc"), tareas = []
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  Object.assign(env, { TOQUES: undefined, PAUSA_TOQUES: 1, despues: (tarea) => tareas.push(tarea) })
+  await pedir({ reserva: "r1", tipo: "mensaje", nota: "El huésped va tarde" })
+  assert.equal(empujes.length, 1)
+  await Promise.all(tareas)
+  assert.equal(empujes.length, 3)
+  // La misma etiqueta: el teléfono quita el anterior y deja uno solo.
+  assert.equal(new Set(empujes.map(({ cuerpo }) => mio.abrir(cuerpo).etiqueta)).size, 1)
+  assert.equal(una("r1").note, null)
+})
+
+test("el teléfono deja un solo aviso por etiqueta", async () => {
+  const oyentes = {}, visibles = []
+  const poner = (titulo, { tag }) => { const uno = { titulo, tag, close: () => visibles.splice(visibles.indexOf(uno), 1) }; visibles.push(uno) }
+  const guion = await (await archivoDeLaApp("/api/agente/avisos.js")).text()
+  new Function("addEventListener", "registration", "navigator", guion)((tipo, hacer) => (oyentes[tipo] = hacer), { showNotification: async (...datos) => poner(...datos), getNotifications: async () => [...visibles] }, {})
+  for (const etiqueta of ["a", "a", "b", "a"]) {
+    let espera
+    oyentes.push({ data: { json: () => ({ titulo: etiqueta, etiqueta }) }, waitUntil: (tarea) => (espera = tarea) })
+    await espera
+  }
+  assert.deepEqual(visibles.map(({ tag }) => tag), ["b", "a"])
 })

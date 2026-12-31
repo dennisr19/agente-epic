@@ -13,10 +13,14 @@ addEventListener("install", () => skipWaiting())
 addEventListener("activate", (evento) => evento.waitUntil(clients.claim()))
 addEventListener("push", (evento) => {
   const { titulo, texto, url, etiqueta } = evento.data?.json() ?? { titulo: "Epic Adventures", url: "/asistente" }
-  evento.waitUntil(Promise.all([
-    registration.showNotification(titulo, { body: texto, tag: etiqueta, icon: "/api/agente/icono-192.png", data: url }),
-    navigator.setAppBadge?.().catch(() => {}),
-  ]))
+  evento.waitUntil((async () => {
+    // El iPhone no reemplaza los avisos con la misma etiqueta: se quita el anterior para que quede uno solo.
+    try {
+      for (const previo of await registration.getNotifications()) if (etiqueta && previo.tag === etiqueta) previo.close()
+    } catch {}
+    await registration.showNotification(titulo, { body: texto, tag: etiqueta, renotify: Boolean(etiqueta), icon: "/api/agente/icono-192.png", data: url })
+    await navigator.setAppBadge?.().catch(() => {})
+  })())
 })
 addEventListener("notificationclick", (evento) => {
   evento.notification.close()

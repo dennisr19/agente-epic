@@ -3,7 +3,7 @@ import { Aviso } from "./panel/catalogo.js"
 import { anotarEntradas, entraAlParque, leerFoto, validarEntradas } from "./panel/entradas.js"
 import { dolares } from "./panel/valores.js"
 import { refrescar } from "./refrescar.js"
-import { empujar } from "./empuje.js"
+import { timbrar } from "./empuje.js"
 import { anotarAviso, avisarOtraVez } from "./insistir.js"
 import { COLUMNAS, comoSolicitud, pedirCambio, ULTIMA } from "./solicitudes.js"
 import { escaparHtml, simplificar, sinDocumentos } from "./texto.js"
@@ -182,7 +182,7 @@ async function reservar(env, enlace, cuerpo, ahora) {
     ...anotarEntradas(env, id, entradas),
   ])
   await refrescar(env)
-  await empujar(env, {
+  await timbrar(env, {
     titulo: `Nueva reserva de ${enlace.hotel}`,
     texto: `${cliente}, ${personas} pax. ${tour.nombre}, ${fechaLegible(cuerpo.fecha)}, ${cuerpo.hora}. La envió ${recepcionista}.${aviso ? ` ${aviso}` : ""}`,
     url: `/asistente?hoteles=${id}`, etiqueta: id,

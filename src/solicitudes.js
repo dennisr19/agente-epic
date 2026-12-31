@@ -1,5 +1,5 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
-import { empujar } from "./empuje.js"
+import { timbrar } from "./empuje.js"
 import { anotarAviso } from "./insistir.js"
 import { aprobar, guardarPropuesta, revisarReserva } from "./panel/cambios.js"
 import { Aviso } from "./panel/catalogo.js"
@@ -75,7 +75,7 @@ export async function pedirCambio(env, enlace, { solicitud, recepcionista }, aho
     env.DB.prepare("INSERT INTO agente_solicitudes (id, reserva_id, codigo, recepcionista, tipo, datos, nota, enviada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(id, fila.id, enlace.codigo, quien, mensaje ? "cambiar" : solicitud.tipo, JSON.stringify(datos), nota || null, ahora),
   ])
-  await empujar(env, {
+  await timbrar(env, {
     titulo: `${enlace.hotel} ${PIDE[solicitud.tipo]}`,
     texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}. ${enPalabras(fila, datos, nota)}`,
     url: `/asistente?hoteles=${fila.id}`, etiqueta: id,
