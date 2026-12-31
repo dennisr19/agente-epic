@@ -2,6 +2,7 @@ import { avisarPendientes } from "./avisos.js"
 import { preguntarSolo } from "./clientes.js"
 import { importarCorreos } from "./gmail.js"
 import { avisarPedidos } from "./hoteles.js"
+import { insistir } from "./insistir.js"
 import { avisarSolicitudes } from "./solicitudes.js"
 import { vigilarMapa } from "./mapa.js"
 import { avisarErrores, cerrarSemana } from "./manana.js"
@@ -11,7 +12,7 @@ import { procesarCorreos } from "./reservas.js"
 const BLOQUEO = 10 * 60 * 1000
 
 const tareas = {
-  importarCorreos, procesarCorreos, preguntarSolo, avisarPendientes, avisarPedidos, avisarSolicitudes, vigilarMapa, prepararNoche, enviarGuias, avisarNoche, avisarErrores, cerrarSemana,
+  importarCorreos, procesarCorreos, preguntarSolo, avisarPendientes, avisarPedidos, avisarSolicitudes, insistir, vigilarMapa, prepararNoche, enviarGuias, avisarNoche, avisarErrores, cerrarSemana,
 }
 
 /** Una tarea que falla no detiene a las demás: queda en el registro y se reintenta. */

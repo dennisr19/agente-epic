@@ -204,10 +204,15 @@ const rutas = {
   "POST voz": ({ env, catalogos, ahora, cuerpo }) => escuchar(env, catalogos, cuerpo, ahora),
   "GET avisos": async ({ env }) => ({ llave: await llavePublica(env) }),
   /** El primer aviso sale al activar: así la persona comprueba en el momento que le suena. */
-  async "POST avisos"({ env, usuario, ahora, cuerpo }) {
+  async "POST avisos"({ env, usuario, nombre, ahora, cuerpo }) {
     if (cuerpo.quitar) {
       await quitarAparato(env, cuerpo.quitar)
       return {}
+    }
+    if (cuerpo.probar) {
+      const sonaron = await empujar(env, { titulo: "Prueba de aviso", texto: `La envió ${nombre}. Así te va a llegar lo que manden los hoteles.`, url: "/asistente?hoteles", etiqueta: `prueba-${ahora}` })
+      if (!sonaron) throw new Aviso("No le llegó a ningún teléfono. Activa los avisos en el tuyo.")
+      return { sonaron }
     }
     const aparato = await guardarAparato(env, cuerpo.suscripcion, usuario, ahora)
     if (!aparato) throw new Aviso("Este aparato no acepta avisos.")

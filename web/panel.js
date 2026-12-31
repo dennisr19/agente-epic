@@ -336,6 +336,7 @@
       const { datos, porAutorizar, hoteles } = await pedir("hoy")
       navigator.setAppBadge?.(hoteles ?? 0).catch(() => {})
       pestanas.hoteles.replaceChildren(vistas.hoteles[0], ...(hoteles ? [h("b", {}, String(hoteles))] : []))
+      raiz.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "center" })
       pestanas.operacion.replaceChildren(vistas.operacion[0], ...(porAutorizar ? [h("b", {}, "Por autorizar")] : []))
       hoy.replaceChildren(h("h2", {}, "Hoy"), h("dl", { className: "ea-lista" }, datos.map(([nombre, valor]) => h("div", {}, h("dt", {}, nombre), h("dd", {}, valor)))))
     } catch (error) {
@@ -1008,41 +1009,95 @@
   const RECIBO = { enviada: "Nueva", recibida: "Recibida", cancelada: "Cancelada" }
   const enlaceDe = ({ codigo, hotel }) => `${location.origin}/h/${hotel.normalize("NFD").replace(/[^a-z0-9]+/gi, (signos) => (/^[\u0300-\u036f]+$/.test(signos) ? "" : "-")).replace(/^-|-$/g, "").toLowerCase() || "hotel"}/${codigo}`
 
+  const espera = (ms) => {
+    const minutos = Math.max(0, Math.round((Date.now() - ms) / 60000))
+    return minutos < 1 ? "Acaba de entrar" : `Espera hace ${minutos < 60 ? `${minutos} min` : minutos < 1440 ? cuenta(Math.floor(minutos / 60), "hora", "horas") : cuenta(Math.floor(minutos / 1440), "día", "días")}`
+  }
+  const tardo = (ms) => ms < 60000 ? "menos de 1 min" : ms < 3600000 ? `${Math.round(ms / 60000)} min` : cuenta(Math.round(ms / 3600000), "hora", "horas")
+  const avisado = (desde, ultimo, veces) => h("p", { className: "ea-espera" }, `${espera(desde)}.${ultimo ? ` ${veces > 1 ? `${veces} avisos, el último ${momento(ultimo)}` : `Aviso ${momento(ultimo)}`}` : ""}`)
+
   function filaPedido(uno) {
     const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
     const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Cancelar la reserva y avisar", "recibida", () => ({ reserva: uno.id, motivo: motivo.value }), pintarHoteles))
-    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" },
-      h("div", {}, h("strong", {}, `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
+    const nueva = uno.estado === "enviada"
+    return h("div", { className: "ea-pedido", "data-reserva": uno.id }, h("div", { className: "ea-linea" },
+      h("div", {}, nueva && avisado(uno.enviada, uno.avisada, uno.avisos), h("strong", {}, nueva ? `Reserva de ${uno.hotel}: ${uno.cliente}, ${uno.personas} pax` : `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
         h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
         h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `habitación ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
-      uno.estado === "enviada"
+      nueva
         ? h("span", { className: "ea-opciones" }, accion("Recibida", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
-        : h("span", { className: "ea-tenue" }, RECIBO[uno.estado])), rechazo)
+        : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Recibida"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
   }
 
   function filaCambio(una) {
-    const cancela = una.tipo === "cancelar"
-    const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
-    const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Responder al hotel", "solicitud", () => ({ id: una.id, motivo: motivo.value }), pintarHoteles))
-    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" },
-      h("div", { className: "ea-cambio-pedido" }, h("strong", {}, `${una.hotel} pide ${cancela ? "cancelar" : "cambiar"}: ${una.cliente}`),
-        h("p", { className: "ea-tenue" }, `${una.codigo}, ${una.tour ?? "sin tour"}, ${fechaLarga(una.fecha)}, ${una.hora ?? "sin hora"}. Lo pidió ${una.quien}, ${momento(una.enviada)}`),
-        detalle(una.lineas), una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso))),
-      h("span", { className: "ea-opciones" }, accion(cancela ? "Aceptar la cancelación" : "Aceptar el cambio", "solicitud", () => ({ id: una.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))), rechazo)
+    const cancela = una.tipo === "cancelar", mensaje = una.tipo === "mensaje"
+    const motivo = h("input", { "aria-label": mensaje ? "Respuesta para el hotel" : "Motivo para el hotel", placeholder: mensaje ? "Tu respuesta para el hotel" : "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
+    const rechazo = h("div", { className: "ea-pie", hidden: !mensaje }, motivo, accion("Responder al hotel", "solicitud", () => ({ id: una.id, motivo: motivo.value }), pintarHoteles))
+    return h("div", { className: "ea-pedido", "data-reserva": una.reserva }, h("div", { className: "ea-linea" },
+      h("div", { className: "ea-cambio-pedido" }, avisado(una.enviada, una.avisada, una.avisosEnviados), h("strong", {}, mensaje ? `${una.hotel} escribe sobre ${una.cliente}, ${una.personas} pax` : `${una.hotel} pide ${cancela ? "cancelar" : "cambiar"}: ${una.cliente}`),
+        h("p", { className: "ea-tenue" }, `${una.codigo}, ${una.tour ?? "sin tour"}, ${fechaLarga(una.fecha)}, ${una.hora ?? "sin hora"}. ${mensaje ? "Escribió" : "Lo pidió"} ${una.quien}, ${momento(una.enviada)}`),
+        mensaje ? h("p", { className: "ea-mensaje" }, una.lineas[0].despues) : detalle(una.lineas), una.avisos.map((aviso) => h("p", { className: "ea-aviso" }, aviso))),
+      h("span", { className: "ea-opciones" }, mensaje ? accion("Visto", "solicitud", () => ({ id: una.id }), pintarHoteles) : [accion(cancela ? "Aceptar la cancelación" : "Aceptar el cambio", "solicitud", () => ({ id: una.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() })])), rechazo)
   }
 
-  function pintarHoteles({ pedidos, solicitudes, enlaces, hoteles, agentes, dueno }) {
+  let hotelVisto = "", porMostrar = new URLSearchParams(location.search).get("hoteles")
+
+  /** A quién le suena, y una prueba para comprobarlo en el momento. */
+  function tarjetaAvisos(suenan) {
+    const estado = h("span", { role: "status", className: "ea-tenue" })
+    const probar = boton("Probar el aviso", async () => {
+      probar.disabled = true
+      try {
+        const respuesta = await pedir("avisos", { probar: true })
+        if (respuesta.aviso) throw new Error(respuesta.aviso)
+        estado.textContent = `Enviado a ${cuenta(respuesta.sonaron, "aparato", "aparatos")}.`
+      } catch (error) {
+        estado.textContent = error.message
+      }
+      probar.disabled = false
+    })
+    return seccion("Avisos en el teléfono", suenan.length
+      ? `Le suenan a ${suenan.map(({ nombre, aparatos }) => `${nombre} (${cuenta(aparatos, "aparato", "aparatos")})`).join(", ")}. Si nadie responde, vuelven a sonar a los 10 y a los 30 minutos. De noche esperan hasta las 6 a. m., salvo que la salida esté cerca.`
+      : "Ningún teléfono tiene los avisos activos. Mientras tanto, solo llega el correo.",
+    h("div", { className: "ea-pie" }, suenan.length > 0 && probar, avisosBoton.dataset.activos !== "si" && boton("Activar en este aparato", () => abrirAvisos(), suenan.length ? "" : "ea-fuerte"), estado))
+  }
+
+  /** Lo atendido, con un filtro por hotel que no vuelve a pedir nada. */
+  function listaAtendidas(atendidas, conPedidos) {
+    const lista = h("div", {})
+    const pintar = () => {
+      const visibles = atendidas.filter(({ hotel }) => !hotelVisto || hotel === hotelVisto)
+      lista.replaceChildren(...(visibles.length ? visibles.map(filaPedido) : [h("p", { className: "ea-vacio" }, "Todavía no hay.")]))
+    }
+    const filtro = elegir("Ver un hotel", conPedidos.map((nombre) => ({ id: nombre, nombre })), hotelVisto, () => { hotelVisto = filtro.value; pintar() }, "Todos los hoteles")
+    pintar()
+    return seccion("Reservas ya respondidas", null, conPedidos.length > 1 && h("div", { className: "ea-pie" }, filtro), lista)
+  }
+
+  /** Con la sección abierta, lo nuevo aparece solo. No se toca nada si la persona está escribiendo. */
+  const alDiaHoteles = setInterval(async () => {
+    const ocupada = () => !vistaHoteles.isConnected || document.visibilityState !== "visible" || ventana.open || [...vistaHoteles.querySelectorAll("input")].some((campo) => campo.value || campo === document.activeElement) || vistaHoteles.contains(document.activeElement) && document.activeElement.tagName === "SELECT" || vistaHoteles.querySelector("button:disabled")
+    if (ocupada()) return
+    const datos = await pedir("hoteles").catch(() => null)
+    if (datos && !ocupada()) pintarHoteles(datos)
+  }, 20000)
+
+  function pintarHoteles({ pedidos, solicitudes, enlaces, hoteles, agentes, dueno, suenan }) {
+    const nuevas = pedidos.filter(({ estado }) => estado === "enviada"), atendidas = pedidos.filter(({ estado }) => estado !== "enviada")
+    const porAtender = [...solicitudes.map((una) => [una.enviada, filaCambio(una)]), ...nuevas.map((uno) => [uno.enviada, filaPedido(uno)])].sort(([a], [b]) => a - b).map(([, fila]) => fila)
+    const alto = vistaHoteles.scrollTop
     const agente = elegir("Quién gana la comisión", agentes, "", () => {}, "Sin comisión")
     const hotel = elegir("Hotel", hoteles, "", () => { agente.value = hoteles.find(({ id }) => id === hotel.value)?.agente ?? "" }, "Escoge el hotel")
     vistaHoteles.replaceChildren(
-      ...(solicitudes.length ? [seccion("Cambios que piden los hoteles", "La reserva sigue igual hasta que aceptes. Si aceptas, puedes deshacerlo en Cambios guardados.", solicitudes.map(filaCambio))] : []),
-      seccion("Reservas enviadas por los hoteles", pedidos.length ? "Ya están en Epic. Al tocar Recibida, el recepcionista lo ve en su enlace." : "Cuando un hotel envíe una reserva, aparece aquí y te llega un correo.", pedidos.map(filaPedido)),
+      seccion(porAtender.length ? `Por atender: ${porAtender.length}` : "Por atender", porAtender.length ? "Lo que más espera va primero. Lo que respondas lo ve el recepcionista en su enlace." : "Todo está respondido. Lo que envíe un hotel aparece aquí y suena en el teléfono.", porAtender),
+      tarjetaAvisos(suenan),
+      ...(atendidas.length ? [listaAtendidas(atendidas, [...new Set(atendidas.map(({ hotel }) => hotel))].sort())] : []),
       seccion("Enlace de cada hotel", "Quien tenga el enlace puede reservar y ver todas las reservas de ese hotel. Si lo apagas, deja de funcionar.",
         dueno && h("div", { className: "ea-pie" }, hotel, agente, accion("Crear enlace", "enlace", () => ({ hotel: hotel.value, agente: agente.value }), pintarHoteles, "ea-fuerte")),
         enlaces.map((uno) => {
           const url = enlaceDe(uno)
           return h("div", { className: "ea-linea" },
-            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}`)),
+            h("div", {}, h("strong", {}, uno.hotel), h("p", { className: "ea-tenue" }, `${uno.agente ? `Comisión para ${uno.agente}` : "Sin comisión"}, ${uno.enviadas ? `${cuenta(uno.enviadas, "reserva enviada", "reservas enviadas")}, la última el ${momento(uno.ultima).replace(/\.$/, "")}` : "todavía no ha enviado reservas"}${uno.tarda ? `. Epic responde en ${tardo(uno.tarda)}` : ""}.`)),
             h("span", { className: "ea-opciones" },
               uno.activo ? [
                 boton(navigator.share ? "Compartir" : "Copiar enlace", (evento) => (navigator.share ? navigator.share({ title: `Reservas Epic, ${uno.hotel}`, url }).catch(() => {}) : copiar(url, evento.currentTarget)), "ea-chico"),
@@ -1051,6 +1106,14 @@
               dueno && accion(uno.activo ? "Apagar" : "Encender", "enlace", () => ({ codigo: uno.codigo, activo: !uno.activo }), pintarHoteles, "ea-chico")))
         })),
     )
+    vistaHoteles.scrollTop = alto
+    // El aviso del teléfono abre justo en esa reserva.
+    if (porMostrar) {
+      const fila = vistaHoteles.querySelector(`[data-reserva="${CSS.escape(porMostrar)}"]`)
+      porMostrar = null
+      fila?.classList.add("ea-buscada")
+      setTimeout(() => fila?.scrollIntoView({ block: "center" }), 60)
+    }
   }
 
   // ---------------------------------------------------------------- Mapa
@@ -1336,13 +1399,24 @@
   const avisosBoton = boton("Activar avisos", () => abrirAvisos())
   const ventana = h("dialog", { className: "ea ea-ventana", "aria-label": "Avisos en este aparato" })
   const suscripcion = async () => (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()
-  const marcarAvisos = (activos) => { avisosBoton.textContent = activos ? "Avisos activos" : "Activar avisos"; avisosBoton.dataset.activos = activos ? "si" : "" }
+  const CALLADO = "ea-avisos-luego"
+  const llamado = h("div", { className: "ea-llamado", hidden: true },
+    h("p", {}, h("strong", {}, "Este aparato no te avisa todavía."), h("span", {}, " Actívalo y suena cada vez que un hotel mande algo.")),
+    h("span", { className: "ea-opciones" }, boton("Activar avisos", () => abrirAvisos(), "ea-fuerte"), boton("Ahora no", () => { avisosBoton.hidden = !(llamado.hidden = true); try { localStorage.setItem(CALLADO, Date.now()) } catch {} })))
+  const marcarAvisos = (activos) => {
+    avisosBoton.textContent = activos ? "Avisos activos" : "Activar avisos"
+    avisosBoton.dataset.activos = activos ? "si" : ""
+    let luego = 0
+    try { luego = Number(localStorage.getItem(CALLADO)) } catch {}
+    // En una computadora que no puede sonar no se insiste. "Ahora no" lo calla una semana.
+    llamado.hidden = activos || !(puedeSonar || enIphone) || Date.now() - luego < 7 * 86400000
+    avisosBoton.hidden = !llamado.hidden
+  }
 
   /** Al abrir Epic, este aparato se vuelve a anotar por si el teléfono cambió su dirección de avisos. */
   async function revisarAvisos() {
-    if (!puedeSonar || Notification.permission !== "granted") return
-    const actual = await suscripcion().catch(() => null)
-    if (!actual) return
+    const actual = puedeSonar && Notification.permission === "granted" ? await suscripcion().catch(() => null) : null
+    if (!actual) return marcarAvisos(false)
     marcarAvisos(true)
     pedir("avisos", { suscripcion: actual }).catch(() => {})
   }
@@ -1427,6 +1501,7 @@
   const raiz = h("div", { className: "ea" },
     h("header", { className: "ea-cabeza" },
       h("div", {}, h("h1", {}, "Agente Epic"), h("p", {}, "Consulta y cambia los datos de Epic, y prepara la operación.")), enlaces),
+    llamado,
     h("div", { className: "ea-pestanas", role: "tablist" }, Object.values(pestanas)),
     cuerpo,
   )

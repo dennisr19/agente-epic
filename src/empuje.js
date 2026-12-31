@@ -92,6 +92,10 @@ export async function empujar(env, aviso, endpoint = null) {
   }
 }
 
+/** A quién le suenan los avisos, y en cuántos aparatos. */
+export const quienesSuenan = async (env) =>
+  (await env.DB.prepare(`SELECT u.name AS nombre, count(*) AS aparatos FROM agente_aparatos a JOIN "user" u ON u.email = a.usuario GROUP BY u.email ORDER BY u.name`).all()).results
+
 export const quitarAparato = (env, endpoint) => env.DB.prepare("DELETE FROM agente_aparatos WHERE endpoint = ?").bind(String(endpoint)).run()
 
 /** Devuelve si ese aparato es nuevo, o `null` si sus datos no sirven. */

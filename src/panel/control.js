@@ -1,6 +1,7 @@
 import { leerAjuste, porPreguntar, preguntar, redactar, SOLICITUDES, tourDe } from "../clientes.js"
 import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
 import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
+import { quienesSuenan } from "../empuje.js"
 import { problemas, semanaPasada } from "../manana.js"
 import { enCostaRica } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
@@ -74,8 +75,8 @@ const agenteHabitual = async (env) =>
 
 export async function verHoteles(env, catalogos, usuario, ahora = Date.now()) {
   const activos = (tipo) => catalogos[tipo].filter(({ active }) => active).map(({ id, name }) => ({ id, nombre: name }))
-  const [datos, habitual, solicitudes] = await Promise.all([verPedidos(env), agenteHabitual(env), verSolicitudes(env, catalogos, ahora)])
-  return { ...datos, solicitudes, dueno: esDueno(env, usuario), hoteles: activos("hotel").map((hotel) => ({ ...hotel, agente: habitual[hotel.id] ?? "" })), agentes: activos("agente") }
+  const [datos, habitual, solicitudes, suenan] = await Promise.all([verPedidos(env), agenteHabitual(env), verSolicitudes(env, catalogos, ahora), quienesSuenan(env)])
+  return { ...datos, solicitudes, suenan, dueno: esDueno(env, usuario), hoteles: activos("hotel").map((hotel) => ({ ...hotel, agente: habitual[hotel.id] ?? "" })), agentes: activos("agente") }
 }
 
 export async function administrarEnlace(env, catalogos, cuerpo, usuario, ahora) {

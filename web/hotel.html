@@ -142,8 +142,10 @@ dialog::backdrop { background: rgb(12 10 9 / .75); }
 dialog form { display: grid; gap: 16px; }
 dialog input, dialog textarea { background: var(--noche); }
 dialog .fila > * { flex: 1; }
+#cambio-tipo .opcion { padding: 0 10px; }
+#cambio-ideas > * { flex: none; }
 @media (min-width: 700px) { dialog { margin: auto; border-radius: 26px; } }
-.pasillo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 20px 20px; font-weight: 700; font-size: 15px; }
+.pasillo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 20px 20px; font-weight: 700; font-size: 15px; }
 .pasillo span { padding-top: 10px; border-top: 5px solid var(--linea); color: var(--tenue); }
 .pasillo .hecho { border-color: var(--menta); color: var(--tinta); }
 .pasillo .espera { border-color: var(--ambar); color: var(--ambar); animation: late 1.6s infinite; }
@@ -214,7 +216,8 @@ dialog .fila > * { flex: 1; }
 <section id="reservas" class="lista" hidden></section>
 <dialog id="cambio" aria-labelledby="cambio-titulo"><form novalidate>
   <div><h2 id="cambio-titulo"></h2><p class="tenue" id="cambio-actual"></p></div>
-  <div class="fila" id="cambio-tipo"><button type="button" class="opcion" value="cambiar">Cambiar</button><button type="button" class="opcion" value="cancelar">Cancelar</button></div>
+  <div class="fila" id="cambio-tipo"><button type="button" class="opcion" value="mensaje">Escribir</button><button type="button" class="opcion" value="cambiar">Cambiar</button><button type="button" class="opcion" value="cancelar">Cancelar</button></div>
+  <div class="fila" id="cambio-ideas"></div>
   <div class="dos" id="cambio-cuando"><label><span class="rotulo">Fecha</span><input type="date" name="fecha"></label><label><span class="rotulo">Hora de recogida</span><input type="time" name="hora"></label></div>
   <label id="cambio-cuantos"><span class="rotulo">Personas</span><input name="personas" inputmode="numeric" maxlength="2" autocomplete="off"></label>
   <label><span class="rotulo" id="cambio-nota"></span><textarea name="nota" maxlength="300"></textarea></label>
@@ -383,8 +386,10 @@ function limpiar() {
   pintarHoras()
 }
 
+/** La hora si fue hoy; si no, también el día. */
+const cuando = (ms) => new Date(ms).toLocaleString("es-CR", { ...(Date.now() - ms > 72e6 && { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })
 const ESTADO = {
-  enviada: () => "Enviada. Epic todavía no la ha abierto.",
+  enviada: ({ avisada }) => avisada ? `Epic avisado ${cuando(avisada)} Falta que la reciba.` : "Enviada. Falta que Epic la reciba.",
   recibida: ({ por }) => `Recibida por ${por ?? "Epic"}`,
   confirmada: () => "Confirmada",
   cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
@@ -406,36 +411,55 @@ const botonHuesped = (reserva) => Object.assign(nodo("button", "suave", "Enviar 
 /** Lo que el hotel pidió sobre una reserva y lo que respondió Epic. */
 const faltan = ({ fecha, hora }) => Date.parse(`${fecha}T${hora ?? "23:59"}:00-06:00`) - Date.now()
 const cambiable = (reserva) => reserva.estado !== "cancelada" && faltan(reserva) > 0
-const botonCambio = (reserva) => Object.assign(nodo("button", "suave", "Cambiar o cancelar"), { type: "button", onclick: () => abrirCambio(reserva) })
+const escribible = (reserva) => reserva.estado !== "cancelada" && faltan(reserva) > -864e5
+const botonCambio = (reserva) => Object.assign(nodo("button", "suave", "Cambiar o cancelar"), { type: "button", onclick: () => abrirCambio(reserva, "cambiar") })
+const botonEscribir = (reserva) => Object.assign(nodo("button", "suave", "Escribirle a Epic"), { type: "button", onclick: () => abrirCambio(reserva, "mensaje") })
+/** Si Epic no responde en 5 minutos, el recepcionista puede volver a hacerle sonar el teléfono. */
+const sinRespuesta = ({ estado, avisada, solicitud }) => {
+  const ultimo = solicitud?.estado === "pendiente" ? solicitud.avisada : estado === "enviada" ? avisada : null
+  return ultimo && Date.now() - ultimo > 3e5
+}
+function botonAvisar(reserva) {
+  const boton = Object.assign(nodo("button", "suave", "Avisar otra vez"), { type: "button", onclick: async () => {
+    boton.disabled = true
+    boton.textContent = "Avisando…"
+    try { ({ reservas } = await pedir({ recordar: reserva.id })); pintar() }
+    catch (error) { boton.after(nodo("p", "falla", error.message)); boton.textContent = "Avisar otra vez" }
+  } })
+  return boton
+}
 function pedida(reserva) {
-  const { tipo, fecha, hora, personas, nota, estado, por, respuesta } = reserva.solicitud, cancela = tipo === "cancelar"
+  const { tipo, fecha, hora, personas, nota, estado, por, respuesta } = reserva.solicitud, cancela = tipo === "cancelar", escrito = tipo === "mensaje"
   const caja = nodo("div", "pedida"), texto = nodo("div")
-  const titulo = { pendiente: cancela ? "Pediste cancelarla" : "Pediste un cambio", aceptada: `${por ?? "Epic"} aceptó ${cancela ? "la cancelación" : "el cambio"}`, rechazada: `${por ?? "Epic"} no pudo hacer ${cancela ? "la cancelación" : "el cambio"}` }[estado]
+  const titulo = escrito ? { pendiente: "Le escribiste a Epic", aceptada: respuesta ? `${por ?? "Epic"} respondió` : `${por ?? "Epic"} vio tu mensaje` }[estado] : { pendiente: cancela ? "Pediste cancelarla" : "Pediste un cambio", aceptada: `${por ?? "Epic"} aceptó ${cancela ? "la cancelación" : "el cambio"}`, rechazada: `${por ?? "Epic"} no pudo hacer ${cancela ? "la cancelación" : "el cambio"}` }[estado]
   const detalle = [fecha && larga(fecha), hora && hora12(hora), personas && contar(personas, "persona", "personas"), nota].filter(Boolean).join(", ")
-  texto.append(nodo("b", "", titulo), nodo("span", "tenue", estado === "rechazada" ? respuesta : detalle))
+  texto.append(nodo("b", "", titulo), nodo("span", "tenue", estado === "rechazada" ? respuesta : escrito && respuesta ? respuesta : detalle))
   caja.append(texto)
   if (estado === "pendiente") {
     const retirar = Object.assign(nodo("button", "suave", "Retirar"), { type: "button", onclick: async () => {
       retirar.disabled = true
-      try { ({ reservas } = await pedir({ solicitud: { reserva: reserva.id, retirar: true }, recepcionista: quien })); pintarReservas() }
+      try { ({ reservas } = await pedir({ solicitud: { reserva: reserva.id, retirar: true }, recepcionista: quien })); pintar() }
       catch (error) { retirar.disabled = false; texto.append(nodo("p", "falla", error.message)) }
     } })
-    caja.append(nodo("span", "estado enviada", "Esperando a Epic"), retirar)
+    caja.append(nodo("span", "estado enviada", reserva.solicitud.avisada ? `Epic avisado ${cuando(reserva.solicitud.avisada)}` : "Esperando a Epic"), ...(sinRespuesta(reserva) ? [botonAvisar(reserva)] : []), retirar)
   }
   return caja
 }
 let cambiando = null
 const pideCambio = $("cambio").querySelector("form")
+const IDEAS = ["El huésped va tarde", "No ha llegado el transporte", "El huésped cambió de habitación"]
 function tipoDeCambio(tipo) {
-  const cambia = tipo === "cambiar"
+  const cambia = tipo === "cambiar", escribe = tipo === "mensaje"
   cambiando.tipo = tipo
   for (const boton of $("cambio-tipo").children) boton.setAttribute("aria-pressed", boton.value === tipo)
   $("cambio-cuando").hidden = $("cambio-cuantos").hidden = !cambia
-  $("cambio-nota").textContent = cambia ? "Algo más (opcional)" : "¿Por qué cancelan? (opcional)"
-  $("cambio-enviar").textContent = cambia ? "Pedir el cambio" : "Pedir la cancelación"
+  $("cambio-ideas").hidden = !escribe
+  $("cambio-aviso").hidden = escribe
+  $("cambio-nota").textContent = escribe ? "Tu mensaje" : cambia ? "Algo más (opcional)" : "¿Por qué cancelan? (opcional)"
+  $("cambio-enviar").textContent = escribe ? "Enviar a Epic" : cambia ? "Pedir el cambio" : "Pedir la cancelación"
   $("cambio-falla").hidden = true
 }
-function abrirCambio(reserva) {
+function abrirCambio(reserva, tipo) {
   cambiando = { reserva: reserva.id }
   const { fecha, hora, personas } = reserva, pronto = faltan(reserva) < 864e5
   $("cambio-titulo").textContent = reserva.cliente
@@ -446,9 +470,14 @@ function abrirCambio(reserva) {
   elements.personas.value = personas
   elements.nota.value = ""
   $("cambio-aviso").textContent = `${pronto ? "Falta menos de 24 horas, así que Epic decide si todavía se puede. " : ""}La reserva sigue igual hasta que Epic acepte.`
-  tipoDeCambio("cambiar")
+  // Con un mensaje sin ver solo queda cambiar o cancelar; si el tour ya salió, solo queda escribir.
+  const [escribir, ...otros] = $("cambio-tipo").children
+  escribir.hidden = reserva.solicitud?.estado === "pendiente"
+  for (const boton of otros) boton.hidden = !cambiable(reserva)
+  tipoDeCambio(tipo)
   $("cambio").showModal()
 }
+$("cambio-ideas").append(...IDEAS.map((idea) => Object.assign(nodo("button", "suave", idea), { type: "button", onclick: () => { pideCambio.elements.nota.value = idea; pideCambio.elements.nota.focus() } })))
 for (const boton of $("cambio-tipo").children) boton.onclick = () => tipoDeCambio(boton.value)
 $("cambio-cerrar").onclick = () => $("cambio").close()
 pideCambio.onsubmit = async (evento) => {
@@ -459,7 +488,7 @@ pideCambio.onsubmit = async (evento) => {
   try {
     ;({ reservas } = await pedir({ solicitud: { ...cambiando, fecha: fecha.value, hora: hora.value, personas: personas.value, nota: nota.value }, recepcionista: quien }))
     $("cambio").close()
-    pintarReservas()
+    pintar()
   } catch (error) {
     $("cambio-falla").textContent = error.message
     $("cambio-falla").hidden = false
@@ -475,7 +504,10 @@ function ficha(reserva) {
   pie.append(nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
   if (reserva.recepcionista) pie.append(firma("Enviada por", reserva.recepcionista))
   if (avisable(reserva)) pie.append(botonHuesped(reserva))
-  if (cambiable(reserva) && reserva.solicitud?.estado !== "pendiente") pie.append(botonCambio(reserva))
+  const espera = reserva.solicitud?.estado === "pendiente"
+  if (!espera && sinRespuesta(reserva)) pie.append(botonAvisar(reserva))
+  if (!espera && escribible(reserva)) pie.append(botonEscribir(reserva))
+  if (cambiable(reserva) && (!espera || reserva.solicitud.tipo === "mensaje")) pie.append(botonCambio(reserva))
   caja.append(mini, centro, pie)
   if (reserva.solicitud) caja.append(pedida(reserva))
   return caja
@@ -490,8 +522,9 @@ function pintarListo() {
   cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", cancelada ? "Epic no puede con esta" : recibida ? "¡Recibida!" : "¡Reserva enviada!"),
     nodo("p", "tenue", cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} ya la tiene. Puedes avisarle al huésped.` : `Gracias, ${quien}. Aquí mismo verás cuando Epic la reciba.`))
   boleto(papel, { ...reserva, deposito: 0, quien: reserva.recepcionista })
-  pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Esperando a Epic"))
+  pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", reserva.avisada ? "hecho" : "espera", reserva.avisada ? `Epic avisado ${cuando(reserva.avisada)}` : "Avisando a Epic"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Falta que la reciba"))
   papel.append(pasos)
+  if (sinRespuesta(reserva)) botones.append(botonAvisar(reserva))
   botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
   botones.append(avisable(reserva) ? botonHuesped(reserva) : Object.assign(nodo("button", "suave", "Ver todas"), { type: "button", onclick: () => mostrar("reservas") }))
   botones.append(Object.assign(nodo("button", "suave", "Otro huésped"), { type: "button", onclick: () => mostrar("nueva") }))
@@ -655,15 +688,21 @@ formulario.onsubmit = async (evento) => {
   estado("Enviar reserva", false)
 }
 
+/** Lo que está en pantalla, contando también cuáles ya pueden volver a avisar. */
+let pintado = ""
+const huella = () => JSON.stringify([reservas, reservas.map((una) => Boolean(sinRespuesta(una)))])
+function pintar() {
+  pintado = huella()
+  if (pantalla === "reservas") pintarReservas()
+  if (pantalla === "listo") pintarListo()
+}
 async function refrescar() {
   const datos = await pedir().catch(() => null)
   if (!datos) return
-  const antes = JSON.stringify(reservas)
   ;({ reservas, hoy } = datos)
-  if (antes === JSON.stringify(reservas)) return
+  if (pintado === huella()) return
   pintarCifras()
-  if (pantalla === "reservas") pintarReservas()
-  if (pantalla === "listo") pintarListo()
+  pintar()
 }
 const alDia = () => document.visibilityState === "visible" && hoy && ["reservas", "listo"].includes(pantalla) && refrescar()
 setInterval(alDia, 15000)

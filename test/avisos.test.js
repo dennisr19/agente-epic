@@ -4,10 +4,11 @@ import { beforeEach, test } from "node:test"
 import { archivoDeLaApp } from "../src/aplicacion.js"
 import { empujar, guardarAparato, llavePublica } from "../src/empuje.js"
 import { atenderHotel } from "../src/hoteles.js"
+import { insistir } from "../src/insistir.js"
 import { avisarSolicitudes } from "../src/solicitudes.js"
 import { deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
-import { administrarEnlace, esperanRespuesta, resolverSolicitud, verHoteles } from "../src/panel/control.js"
+import { administrarEnlace, esperanRespuesta, responderPedido, resolverSolicitud, verHoteles } from "../src/panel/control.js"
 import { escuchar } from "../src/panel/voz.js"
 import { preparar } from "./base.js"
 
@@ -159,4 +160,67 @@ test("el teléfono puede instalar Epic como app", async () => {
     assert.equal(icono.subarray(1, 4).toString(), "PNG")
   }
   assert.equal(await archivoDeLaApp("/reservas"), null)
+})
+
+const enviarReserva = async (extra = {}, cuando = AHORA) =>
+  (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${codigo}`, { method: "POST", headers: { origin: "https://epic.test" }, body: JSON.stringify({ tour: "t1", fecha: "2027-01-12", hora: "07:30", cliente: "Eva Sol", personas: "2", recepcionista: "Luis", envio: "11111111-1111-4111-8111-111111111111", ...extra }) }), cuando)).json()
+
+test("insiste si nadie responde, deja que el hotel avise otra vez y se calla al recibirla", async () => {
+  base.exec("UPDATE tours SET price_cents = 6000")
+  const mio = telefono("https://web.push.apple.com/abc"), min = 60_000
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  const id = "res_hotel_11111111-1111-4111-8111-111111111111"
+  const { reservas } = await enviarReserva()
+  assert.equal(reservas.find((una) => una.id === id).avisada, AHORA)
+  assert.equal(mio.abrir(empujes[0].cuerpo).url, `/asistente?hoteles=${id}`)
+  await insistir(env, AHORA + 5 * min)
+  assert.equal(empujes.length, 1)
+  await insistir(env, AHORA + 10 * min)
+  assert.match(mio.abrir(empujes[1].cuerpo).texto, /Eva Sol, 2 pax.*Luis espera hace 10 min/)
+  assert.match((await enviarReserva({ recordar: id }, AHORA + 12 * min)).aviso, /Espera 5 minutos/)
+  await enviarReserva({ recordar: id }, AHORA + 16 * min)
+  assert.equal(mio.abrir(empujes[2].cuerpo).titulo, "The Falls te avisa otra vez")
+  await insistir(env, AHORA + 60 * min)
+  assert.equal(empujes.length, 3)
+  await responderPedido(env, catalogos, { reserva: id }, DUENO, "Dennis", AHORA + 61 * min)
+  assert.match((await enviarReserva({ recordar: id }, AHORA + 70 * min)).aviso, /ya respondió/)
+  assert.match((await enviarReserva({ recordar: "r2" }, AHORA)).aviso, /ya respondió/)
+  const { enlaces: [enlace], suenan } = await verHoteles(env, catalogos, DUENO, AHORA)
+  assert.deepEqual([enlace.enviadas, enlace.tarda, suenan.map((uno) => ({ ...uno }))], [1, 61 * min, [{ nombre: "Dennis", aparatos: 1 }]])
+})
+
+test("de noche no insiste, salvo que la salida esté cerca, y junta varias en un solo aviso", async () => {
+  base.exec("UPDATE tours SET price_cents = 6000")
+  const mio = telefono("https://web.push.apple.com/abc"), noche = Date.parse("2027-01-10T21:30:00-06:00")
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  await enviarReserva({}, noche)
+  await enviarReserva({ cliente: "Max Paz", fecha: "2027-01-13", envio: "22222222-1111-4111-8111-111111111111" }, noche)
+  await insistir(env, noche + 3600_000)
+  assert.equal(empujes.length, 2)
+  await enviarReserva({ cliente: "Isa Luz", fecha: "2027-01-11", envio: "33333333-1111-4111-8111-111111111111" }, noche)
+  await insistir(env, noche + 3600_000)
+  assert.match(mio.abrir(empujes[3].cuerpo).texto, /Isa Luz/)
+  await insistir(env, Date.parse("2027-01-11T06:00:00-06:00"))
+  assert.equal(mio.abrir(empujes[4].cuerpo).titulo, "3 envíos de hoteles sin responder")
+  assert.equal(empujes.length, 5)
+})
+
+test("el hotel escribe sobre una reserva y Epic le responde sin tocarla", async () => {
+  const mio = telefono("https://web.push.apple.com/abc")
+  await guardarAparato(env, mio.suscripcion, DUENO, AHORA)
+  assert.match((await pedir({ reserva: "r1", tipo: "mensaje", nota: "" })).aviso, /Escribe el mensaje/)
+  const { reservas } = await pedir({ reserva: "r1", tipo: "mensaje", nota: "El huésped va tarde" })
+  assert.deepEqual((({ tipo, estado, nota }) => [tipo, estado, nota])(reservas.find(({ id }) => id === "r1").solicitud), ["mensaje", "pendiente", "El huésped va tarde"])
+  assert.equal(mio.abrir(empujes[0].cuerpo).titulo, "The Falls te escribió")
+  assert.match(correos[0].subject, /The Falls escribe sobre Ana Mora/)
+  assert.match((await pedir({ reserva: "r1", tipo: "mensaje", nota: "Otra cosa" })).aviso, /Avisar otra vez/)
+  // Un cambio no borra el mensaje que nadie ha visto.
+  await pedir({ reserva: "r1", tipo: "cancelar" })
+  const { solicitudes } = await verHoteles(env, catalogos, DUENO, AHORA)
+  assert.deepEqual(solicitudes.map(({ tipo }) => tipo), ["mensaje", "cancelar"])
+  await pedir({ reserva: "r1", retirar: true })
+  await resolverSolicitud(env, catalogos, { id: solicitudes[0].id, motivo: "Lo esperamos 10 minutos" }, DUENO, "Dennis", AHORA)
+  const vista = (await (await atenderHotel(env, new Request(`https://epic.test/api/hotel/${codigo}`), AHORA)).json()).reservas.find(({ id }) => id === "r1").solicitud
+  assert.deepEqual([vista.estado, vista.por, vista.respuesta], ["aceptada", "Dennis", "Lo esperamos 10 minutos"])
+  assert.deepEqual([una("r1").status, una("r1").note, una("r1").people], ["confirmed", null, 2])
 })

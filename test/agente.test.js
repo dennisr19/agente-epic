@@ -63,6 +63,7 @@ beforeEach(() => {
   base.exec(readFileSync(new URL("../migrations/0008_avisos_y_solicitudes.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0009_mapa.sql", import.meta.url), "utf8"))
   base.exec(readFileSync(new URL("../migrations/0010_ubicacion_automatica.sql", import.meta.url), "utf8"))
+  base.exec(readFileSync(new URL("../migrations/0012_insistir.sql", import.meta.url), "utf8"))
   base.exec("INSERT INTO agente_tareas VALUES ('errores', '[]', 1), ('semana', '2026-12-28', 1)")
   base.prepare("UPDATE agente_tareas SET hecho_en = ? WHERE clave = 'errores'").run(TARDE)
   env = {
