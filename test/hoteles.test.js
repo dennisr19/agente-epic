@@ -169,3 +169,11 @@ test("el cierre no inventa la ganancia si falta saber un pago", async () => {
   base.exec("INSERT INTO agente_pagos VALUES ('1','o','guia',NULL,NULL,'salida',50,1), ('2','o','agente','a2',NULL,'porcentaje',10,1)")
   assert.deepEqual([await dato("Guías"), await dato("Comisiones"), await dato("Ganancia")], ["$50", "$12", "$178"])
 })
+
+test("cualquiera que entre al sistema aprueba un parque nacional, y queda su nombre", async () => {
+  base.exec("UPDATE tours SET price_cents = 6000")
+  const codigo = await enlace()
+  await llamar(codigo, pedido)
+  await responderPedido(env, catalogos, { reserva: `res_hotel_${pedido.envio}` }, "otra@epic.test", "Miranda", AHORA)
+  assert.deepEqual((({ estado, por }) => [estado, por])((await llamar(codigo)).reservas[0]), ["recibida", "Miranda"])
+})
