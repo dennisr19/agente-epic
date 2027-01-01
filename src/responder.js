@@ -28,6 +28,11 @@ export async function horasDe(env, tour) {
 
 const lista = (cosas, y) => (cosas.length > 1 ? `${cosas.slice(0, -1).join(", ")} ${y} ${cosas.at(-1)}` : (cosas[0] ?? ""))
 const dolares = (valor) => `US$${Number.isInteger(valor) ? valor : valor.toFixed(2)}`
+/** Los precios de Epic no llevan el 13%: se muestra el precio, el impuesto y el total. */
+const conIva = (neto) => {
+  const iva = Math.round(neto * 13) / 100
+  return [dolares(neto), dolares(iva), dolares(neto + iva)]
+}
 const mayuscula = (texto) => texto[0].toUpperCase() + texto.slice(1)
 const T = {
   en: {
@@ -49,6 +54,9 @@ const T = {
     dura: (horas) => `It lasts about ${horas} hours and includes`, incluye: "It includes", incluido: "included",
     transporte: (hotel) => `transport from ${hotel ?? "your hotel in the Manuel Antonio area"}`,
     varios: (n) => `Here are the times and prices of your tours${n ? ` for ${T.en.personas(n)}` : ""}:`,
+    cuestaMas: (uno, n, [neto, iva, total]) => `It costs ${n > 1 ? `${uno} per person, ${neto} for ${n} people,` : n ? uno : `${uno} per person`} plus 13% tax (${iva}), ${total}${n ? "" : " per person"} in total.`,
+    totalMas: ([neto, iva, total]) => `That is ${neto} plus 13% tax (${iva}). The final price is ${total}, including a bilingual guide and transport from your hotel in the Manuel Antonio area.`,
+    confirmadoMas: ([neto, iva, total]) => `Price: ${neto} plus 13% tax (${iva}), ${total} in total.`,
     cadaUno: "per person", total: (total) => `The total is ${total}, including a bilingual guide and transport from your hotel in the Manuel Antonio area.`,
     impuesto: { true: "Taxes are included.", false: "The 13% tax is not included." },
     reserva: (hora, n) => `To book, reply "Yes, ${hora}" and we will reserve your ${n === 1 ? "place" : "places"}.`,
@@ -74,10 +82,13 @@ const T = {
     dura: (horas) => `Dura unas ${String(horas).replace(".", ",")} horas e incluye`, incluye: "Incluye", incluido: "incluido",
     transporte: (hotel) => `transporte desde ${hotel ?? "tu hotel en la zona de Manuel Antonio"}`,
     varios: (n) => `Estas son las horas y los precios de tus tours${n ? ` para ${T.es.personas(n)}` : ""}:`,
+    cuestaMas: (uno, n, [neto, iva, total]) => `Cuesta ${n > 1 ? `${uno} por persona, ${neto} para ${n} personas,` : n ? uno : `${uno} por persona`} más 13% de impuesto (${iva}), ${total}${n ? "" : " por persona"} en total.`,
+    totalMas: ([neto, iva, total]) => `Son ${neto} más 13% de impuesto (${iva}). El precio final es ${total}, con guía bilingüe y transporte desde tu hotel en la zona de Manuel Antonio.`,
+    confirmadoMas: ([neto, iva, total]) => `Precio: ${neto} más 13% de impuesto (${iva}), ${total} en total.`,
     cadaUno: "por persona", total: (total) => `El total es ${total}, con guía bilingüe y transporte desde tu hotel en la zona de Manuel Antonio.`,
     impuesto: { true: "Los impuestos están incluidos.", false: "El 13% de impuesto no está incluido." },
     reserva: (hora, n) => `Para reservar, responde "Sí, ${hora}" y te apartamos ${n === 1 ? "el lugar" : "los lugares"}.`,
-    reservaTodos: 'Para reservarlos todos, responde "Sí, resérvenlos".', elige: "Para reservar, responde con la hora que prefieres.", eligeVarias: (tours) => `Para reservar, responde con la hora que prefieres para ${tours}.`,
+    reservaTodos: 'Para reservarlos todos, responde "Sí, resérvenlos".', elige: "Para reservar, responde con la hora que prefieres.", eligeVarias: (tours) => `Para reservar, responde con la hora que prefieres para: ${tours}.`,
     falta: "Para reservar, cuéntanos por favor:", preguntas: { fecha: "¿Qué día te gustaría ir?", hora: "¿A qué hora te gustaría empezar?", personas: "¿Cuántas personas van?", tour: "¿Qué tour te gustaría hacer?" },
   },
 }
@@ -99,11 +110,13 @@ export function pedidosDe(filas, tours) {
 /** El correo en un idioma. Solo lleva datos de Epic y de la página: lo escrito en el formulario no se repite tal cual. */
 function escribir(idioma, { nombre, tarde, contesta, personas, hotel, reservas, pedidos, faltan, impuesto }) {
   const t = T[idioma]
+  const aparte = impuesto === false
   const nombreTour = (tour) => hechosDe(tour)?.[idioma] ?? tour.name
   const horas = (una) => lista(una.horas.map(t.hora), t.o)
   const partes = [`${t.hola}${nombre ? ` ${nombre}` : ""},`, `${contesta ? t.graciasOtra : t.gracias}${tarde ? t.perdon : ""}.`]
   if (reservas.length) {
     partes.push([t.confirmada(reservas.length), ...reservas.map((una) => `- ${mayuscula(nombreTour(una.tour))}: ${[t.fecha(una.fecha), t.hora(una.hora), t.personas(una.personas), una.precio && dolares(una.precio * una.personas)].filter(Boolean).join(", ")}. ${una.codigo}`)].join("\n"))
+    if (aparte && reservas.every(({ precio }) => precio)) partes.push(t.confirmadoMas(conIva(reservas.reduce((suma, una) => suma + una.precio * una.personas, 0))))
     partes.push([hotel && t.recogida(hotel), reservas.some(({ tour }) => /^manuel antonio\b/.test(simplificar(tour.name))) && t.entradas].filter(Boolean).join(" "))
   }
   if (pedidos.length === 1) {
@@ -117,20 +130,22 @@ function escribir(idioma, { nombre, tarde, contesta, personas, hotel, reservas, 
       (una.horas.length > 1 || (una.horas.length && (!una.fecha || una.cerrado))) && t.sale(horas(una)),
     ].filter(Boolean).join(" "))
     const dura = hechosDe(una.tour)?.dura
-    partes.push([una.precio && t.cuesta(dolares(una.precio), dolares(una.precio * (una.personas ?? 1)), una.personas), hechosDe(una.tour)?.incluye && `${dura ? t.dura(dura) : t.incluye} ${lista(incluye, t.y)}.`, una.precio && impuesto].filter(Boolean).join(" "))
+    partes.push([una.precio && (aparte ? t.cuestaMas(dolares(una.precio), una.personas, conIva(una.precio * (una.personas ?? 1))) : t.cuesta(dolares(una.precio), dolares(una.precio * (una.personas ?? 1)), una.personas)), hechosDe(una.tour)?.incluye && `${dura ? t.dura(dura) : t.incluye} ${lista(incluye, t.y)}.`, una.precio && impuesto && t.impuesto.true].filter(Boolean).join(" "))
   } else if (pedidos.length) {
     partes.push([t.varios(personas), ...pedidos.map((una) => {
       const extra = hechosDe(una.tour)?.incluye?.slice(1).map((cosa) => cosa[idioma])
       return `- ${mayuscula(nombreTour(una.tour))}${una.fecha ? `, ${t.fecha(una.fecha)}` : ""}: ${una.cerrado ? t.cerradoCorto : [horas(una), una.precio && (una.personas ? dolares(una.precio * una.personas) : `${dolares(una.precio)} ${t.cadaUno}`), extra?.length && `${t.incluye.toLowerCase().replace(/^it /, "")} ${lista(extra, t.y)}`].filter(Boolean).join(", ")}.`
     })].join("\n"))
-    if (pedidos.every(({ precio, personas: van, cerrado }) => precio && van && !cerrado)) partes.push([t.total(dolares(pedidos.reduce((suma, una) => suma + una.precio * una.personas, 0))), impuesto].filter(Boolean).join(" "))
+    const suma = pedidos.reduce((van, una) => van + una.precio * una.personas, 0)
+    if (pedidos.every(({ precio, personas: van, cerrado }) => precio && van && !cerrado)) partes.push(aparte ? t.totalMas(conIva(suma)) : [t.total(dolares(suma)), impuesto && t.impuesto.true].filter(Boolean).join(" "))
+    else if (aparte && pedidos.some(({ precio }) => precio)) partes.push(t.impuesto.false)
   }
   const dudosas = pedidos.filter((una) => una.horas.length > 1)
   if (faltan.some((campo) => campo !== "hora") || (faltan.length && pedidos.some(({ horas: suyas }) => !suyas.length))) partes.push([t.falta, ...faltan.map((campo) => `- ${t.preguntas[campo]}`)].join("\n"))
   else if (pedidos.length === 1) partes.push(dudosas.length ? t.elige : t.reserva(horas(pedidos[0]), pedidos[0].personas))
   else if (pedidos.length) partes.push(dudosas.length ? t.eligeVarias(lista(dudosas.map((una) => nombreTour(una.tour)), t.y)) : t.reservaTodos)
   if (reservas.length) partes.push(t.cambios)
-  return [...partes.filter(Boolean), "Epic Adventures"].join("\n\n")
+  return [...partes.filter(Boolean), "Epic Adventures"].join("\n\n").replace(/ m\.\./g, " m.")
 }
 
 export const idiomaDe = (filas) => {
@@ -216,12 +231,11 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     : []
   const hotel = reservas.length ? hechas.find((fila) => fila.hotel)?.hotel : delCatalogo(de.hoteles, grupo.hotel)?.name
   const partes = {
-    nombre: /^[\p{L}'’-]{2,30}(?=\s|$)/u.exec(grupo.cliente ?? "")?.[0], tarde: ahora - grupo.desde > DIA, contesta: filas.some(({ datos }) => datos.tipo === "respuesta"),
+    nombre: /^[\p{L}'’-]{2,30}(?=\s|$)/u.exec(grupo.cliente ?? "")?.[0], tarde: ahora - grupo.desde > DIA, contesta: filas.some(({ datos }) => datos.tipo === "respuesta"), impuesto: de.impuesto,
     personas: pedidos.every((una) => una.personas === personas) ? personas : null, hotel, reservas, pedidos, faltan,
   }
   const final = T[idioma] ? idioma : "en"
-  const conImpuesto = (lengua) => ({ ...partes, impuesto: T[lengua].impuesto[de.impuesto] })
-  return { id: filas.at(-1).id, idioma: final, tema: reservas.length && !pedidos.length ? "reserva" : "solicitud", texto: escribir(final, conImpuesto(final)), es: escribir("es", conImpuesto("es")), porque: [...new Set(porque)] }
+  return { id: filas.at(-1).id, idioma: final, tema: reservas.length && !pedidos.length ? "reserva" : "solicitud", texto: escribir(final, partes), es: escribir("es", partes), porque: [...new Set(porque)] }
 }
 
 /** Con el permiso del dueño, le responde sola a quien escribió después del permiso. Ante cualquier duda, la deja en Control. */

@@ -17,6 +17,7 @@ import { semanaPasada } from "../manana.js"
 import { marcarAbierto, resumenDelDia, verEnvios } from "../operacion.js"
 import { consultar } from "./consulta.js"
 import { planear } from "./plan.js"
+import { cambiarPrecio, verPrecios } from "./precios.js"
 import { buscarReservas, filtroUtil, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
 
@@ -255,6 +256,12 @@ const rutas = {
     const { texto } = cuerpo.recuperar ? await recuperarReserva(env, cuerpo, ahora) : await eliminarReserva(env, cuerpo, usuario, ahora)
     await refrescar(env)
     return { texto, ...(await verEliminar(env, catalogos, ahora)) }
+  },
+  "GET precios": ({ env, usuario }) => verPrecios(env, usuario),
+  async "POST precio"({ env, usuario, ahora, cuerpo }) {
+    const respuesta = await cambiarPrecio(env, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return respuesta
   },
   "GET ingresadas": ({ env }) => verIngresadas(env),
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),

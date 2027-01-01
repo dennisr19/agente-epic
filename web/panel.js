@@ -876,6 +876,47 @@
     }
   }
 
+  // ------------------------------------------------------------- Precios
+
+  const vistaPrecios = h("div", { className: "ea-hoja" })
+  const usd = (cents) => `US$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
+  const conIva = (cents) => usd(cents + Math.round(cents * 0.13))
+
+  function filaPrecio(uno, dueno) {
+    const suma = h("strong", {}, conIva(uno.precio))
+    const entrada = h("input", { value: uno.precio / 100, inputMode: "decimal", disabled: !dueno, "aria-label": `Precio de ${uno.nombre} por persona, sin impuesto` })
+    const mandar = (precio) => ({ tour: uno.id, visto: uno.precio, precio })
+    const [guardar, falla] = accion("Guardar", "precio", () => mandar(entrada.value), pintarPrecios, "ea-fuerte ea-chico")
+    guardar.hidden = true
+    entrada.addEventListener("input", () => {
+      const cents = Math.round(Number(entrada.value.replace(",", ".")) * 100)
+      guardar.hidden = cents === uno.precio
+      suma.textContent = cents > 0 ? conIva(cents) : ""
+    })
+    const distinta = uno.web?.cents && uno.web.cents !== uno.precio
+    return h("article", { className: "ea-precio" },
+      h("div", {}, h("h3", {}, uno.nombre), uno.incluye.length > 0 && h("p", { className: "ea-tenue" }, `Incluye ${uno.incluye.join(", ")} y transporte.`)),
+      h("div", { className: "ea-cifras" },
+        uno.cambiado && h("p", {}, h("span", { className: "ea-tenue" }, "Antes"), h("s", {}, uno.antes ? usd(uno.antes) : "Sin precio")),
+        h("label", {}, h("span", { className: "ea-tenue" }, "Por persona, US$"), entrada),
+        h("p", {}, h("span", { className: "ea-tenue" }, "Con el 13%"), suma)),
+      h("div", { className: "ea-opciones" }, guardar, falla,
+        dueno && uno.antes > 0 && accion(`Volver a ${usd(uno.antes)}`, "precio", () => mandar(uno.antes / 100), pintarPrecios, "ea-chico"),
+        uno.web && h("a", { className: "ea-boton ea-chico", href: uno.web.es, target: "_blank", rel: "noopener" }, "Ver en la página"),
+        uno.web && h("a", { className: "ea-boton ea-chico", href: uno.web.en, target: "_blank", rel: "noopener" }, "En inglés")),
+      h("p", { className: distinta ? "ea-falla" : "ea-tenue" }, !uno.web ? "No está en la página web." : !uno.web.cents ? "No pude leer el precio de la página." : distinta ? `La página dice ${usd(uno.web.cents)}. Falta cambiarla.` : `La página dice lo mismo: ${usd(uno.web.cents)} más 13%.`))
+  }
+
+  function pintarPrecios({ precios, dueno }) {
+    const grupo = (titulo, explica, unos) => unos.length > 0 && seccion(titulo, explica, unos.map((uno) => filaPrecio(uno, dueno)))
+    const enPagina = ({ web, incluye }) => web || incluye.length
+    vistaPrecios.replaceChildren(...[
+      grupo("Precios por persona", "Sin el 13% de impuesto, que se suma aparte. Lo que guardes aquí lo usan Epic y el agente de inmediato. La página web no cambia sola: pídemelo en el chat de Claude.", precios.filter(enPagina)),
+      grupo("Otros tours con precio", "No están en la página web.", precios.filter((uno) => !enPagina(uno))),
+      h("p", { className: "ea-tenue" }, "Las reservas que ya existen y las tarifas de los hoteles no cambian."),
+    ].filter(Boolean))
+  }
+
   // ---------------------------------------------------------- Ingresadas
 
   const vistaIngresadas = h("div", { className: "ea-hoja" })
@@ -1544,7 +1585,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], eliminar: ["Eliminar", vistaEliminar], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], precios: ["Precios", vistaPrecios], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], eliminar: ["Eliminar", vistaEliminar], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -1555,6 +1596,7 @@
     if (clave === "cambios") cargarHistoria()
     if (clave === "entradas") cargarEntradas()
     if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
+    if (clave === "precios") abrirVista(vistaPrecios, "precios", pintarPrecios)
     if (clave === "ingresadas") abrirVista(vistaIngresadas, "ingresadas", pintarIngresadas)
     if (clave === "eliminar") abrirVista(vistaEliminar, "eliminar", pintarEliminar)
     if (clave === "mapa") abrirMapa()
@@ -1596,7 +1638,7 @@
     cargarCorreos()
     // Los correos del agente traen aquí directo.
     const enlace = new URLSearchParams(location.search)
-    const vista = ["mapa", "ingresadas", "hoteles", "entradas", "control", "eliminar"].find((clave) => enlace.has(clave))
+    const vista = ["mapa", "ingresadas", "hoteles", "precios", "entradas", "control", "eliminar"].find((clave) => enlace.has(clave))
     if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
     else if (enlace.has("reparto")) abrirReparto()
     else if (vista) mostrar(vista)

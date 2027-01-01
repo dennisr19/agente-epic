@@ -144,6 +144,18 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 .ea-envio > button { margin: 0 16px 16px; }
 .ea-barra { display: flex; gap: 8px; }
 .ea-barra input { flex: 1; min-width: 0; max-width: 360px; min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.ea-precio { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; padding: 16px; border-top: 1px solid var(--border); font-size: 14px; }
+.ea-precio h3 { font-size: 16px; font-weight: 700; }
+.ea-precio .ea-opciones { align-items: center; }
+.ea-precio .ea-falla:empty { display: none; }
+.ea-precio > p { align-self: center; text-align: right; }
+.ea-cifras { display: flex; align-items: flex-end; gap: 20px; }
+.ea-cifras p, .ea-cifras label { display: grid; gap: 4px; min-width: 76px; font-variant-numeric: tabular-nums; }
+.ea-cifras strong, .ea-cifras s { font-size: 16px; line-height: 38px; }
+.ea-cifras s { color: var(--muted-foreground); }
+.ea-cifras .ea-tenue { font-size: 13px; }
+.ea-cifras input { width: 92px; height: 38px; padding: 0 10px; border: 1px solid var(--input); border-radius: 10px; background: var(--card); font-size: 16px; font-weight: 700; }
+@media (max-width: 760px) { .ea-precio { grid-template-columns: minmax(0, 1fr); } .ea-precio > p { text-align: left; } }
 .ea-dias { display: grid; gap: 14px; }
 .ea-dia > h2 { margin: 8px 0; font-weight: 700; }
 .ea-dia > h2::first-letter { text-transform: uppercase; }

@@ -7,6 +7,7 @@ import { cargarCatalogos } from "../src/panel/catalogo.js"
 import { completarPagos } from "../src/panel/cuentas.js"
 import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "../src/panel/eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "../src/panel/entradas.js"
+import { cambiarPrecio, verPrecios } from "../src/panel/precios.js"
 import { autorizarOperacion, guardarOperacion, verOperacion } from "../src/panel/operacion.js"
 import { normalizarHora } from "../src/panel/valores.js"
 import { preparar } from "./base.js"
@@ -390,4 +391,31 @@ test("en el chat, eliminar solo enseña las reservas y pide confirmar", async ()
   assert.deepEqual((await pedir({ codigos: ["9"] })).eliminar, ["f1"])
   assert.equal((await pedir({ cliente: "", codigos: [] })).irAEliminar, true)
   assert.ok(una("f1"))
+})
+
+test("la lista de precios: el dueño cambia uno, se ve el de antes, la página avisa si dice otro y las reservas no cambian", async () => {
+  const red = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ tours: [{ slug: "manuel-antonio-national-park-guided-tour", title: "Tour", price: { amount: "$60" } }] })
+  try {
+    env.CORREO_DUENO = YO
+    base.exec("UPDATE tours SET price_cents = 6000 WHERE id = 't1'")
+    const reservas = JSON.stringify(base.prepare("SELECT * FROM reservations").all())
+    const ver = async () => (await verPrecios(env, YO)).precios.find(({ id }) => id === "t1")
+    assert.deepEqual([(await ver()).antes, (await ver()).web.cents], [null, 6000])
+    await cambiarPrecio(env, { tour: "t1", precio: "65,50", visto: 6000 }, YO, AHORA)
+    const { precio, antes, web } = await ver()
+    assert.deepEqual([precio, antes, web.cents], [6550, 6000, 6000])
+    assert.match(web.es, /^https:\/\/epicadventurescr\.com\/es\/tours\//)
+    await assert.rejects(cambiarPrecio(env, { tour: "t1", precio: "70", visto: 6000 }, YO, AHORA), /hace un momento/)
+    for (const precio of ["", "0", "-5", "gratis", "1e9"]) await assert.rejects(cambiarPrecio(env, { tour: "t1", precio, visto: 6550 }, YO, AHORA), /Escribe el precio/)
+    await assert.rejects(cambiarPrecio(env, { tour: "t1", precio: "70", visto: 6550 }, "otra@epic.test", AHORA), /Solo el dueño/)
+    await cambiarPrecio(env, { tour: "t1", precio: 60, visto: 6550 }, YO, AHORA + 1)
+    assert.equal((await ver()).precio, 6000)
+    assert.equal(JSON.stringify(base.prepare("SELECT * FROM reservations").all()), reservas)
+    globalThis.fetch = async () => { throw new Error("sin red") }
+    assert.equal((await ver()).web.cents, undefined)
+  } finally {
+    globalThis.fetch = red
+    delete env.CORREO_DUENO
+  }
 })

@@ -44,16 +44,16 @@ const guia = { en: "a bilingual naturalist guide", es: "guía naturalista biling
 const almuerzo = { en: "lunch", es: "almuerzo" }
 /** Lo que la página promete de cada tour, por su nombre en Epic. `web` es el precio publicado: si no coincide con Epic, no se le dice a nadie. */
 const HECHOS = {
-  "manuel antonio": { en: "Manuel Antonio National Park", es: "Parque Nacional Manuel Antonio", web: 60, dura: 3.5, martes: true, incluye: [guia, { en: "a spotting scope", es: "telescopio" }, { en: "the park entrance", es: "entrada al parque" }] },
+  "manuel antonio": { en: "Manuel Antonio National Park", es: "Parque Nacional Manuel Antonio", web: 60, ruta: "manuel-antonio-national-park-guided-tour", dura: 3.5, martes: true, incluye: [guia, { en: "a spotting scope", es: "telescopio" }, { en: "the park entrance", es: "entrada al parque" }] },
   "manuel antonio privado": { en: "private Manuel Antonio National Park", es: "privado del Parque Nacional Manuel Antonio", martes: true },
-  rainmaker: { en: "Rainmaker", es: "Rainmaker", web: 85, dura: 3.5, incluye: [guia, { en: "the reserve entrance", es: "entrada a la reserva" }, almuerzo] },
-  "bote al manglar dia": { en: "Damas mangrove boat", es: "bote por los manglares de Damas", web: 75, dura: 3.5, incluye: [guia, { en: "a typical meal", es: "comida típica" }] },
-  "bote nocturno al manglar": { en: "Damas mangrove night boat", es: "bote nocturno por los manglares de Damas", web: 80, dura: 3.5, incluye: [guia, { en: "dinner", es: "cena" }] },
-  "kayak al manglar": { en: "mangrove kayak", es: "kayak por los manglares", web: 75, dura: 3, incluye: [guia, { en: "kayak gear", es: "equipo de kayak" }, almuerzo] },
-  "nocturno en sukia": { en: "Manuel Antonio night walk", es: "caminata nocturna en Manuel Antonio", web: 60, dura: 2.5, incluye: [guia, { en: "a flashlight", es: "linterna" }] },
-  "sea kayaking tour": { en: "sea kayaking", es: "kayak de mar", web: 80, dura: 3.5, incluye: [guia, { en: "snorkel gear", es: "equipo de snorkel" }, almuerzo] },
-  "nauyaca waterfalls tour": { en: "Nauyaca Waterfalls", es: "cataratas Nauyaca", web: 135, incluye: [guia, almuerzo] },
-  "one day corcovado": { en: "Corcovado National Park", es: "Parque Nacional Corcovado", web: 270, incluye: [guia, { en: "the boat ride", es: "viaje en bote" }, { en: "the park entrance", es: "entrada al parque" }, almuerzo] },
+  rainmaker: { en: "Rainmaker", es: "Rainmaker", web: 85, ruta: "rainmaker-nature-hike", dura: 3.5, incluye: [guia, { en: "the reserve entrance", es: "entrada a la reserva" }, almuerzo] },
+  "bote al manglar dia": { en: "Damas mangrove boat", es: "bote por los manglares de Damas", web: 75, ruta: "isla-damas-mangrove-boat-tour", dura: 3.5, incluye: [guia, { en: "a typical meal", es: "comida típica" }] },
+  "bote nocturno al manglar": { en: "Damas mangrove night boat", es: "bote nocturno por los manglares de Damas", web: 85, ruta: "damas-mangroves-night-tour", dura: 3.5, incluye: [guia, { en: "dinner", es: "cena" }] },
+  "kayak al manglar": { en: "mangrove kayak", es: "kayak por los manglares", web: 75, ruta: "damas-mangroves-kayak-tour", dura: 3, incluye: [guia, { en: "kayak gear", es: "equipo de kayak" }, almuerzo] },
+  "nocturno en sukia": { en: "Manuel Antonio night walk", es: "caminata nocturna en Manuel Antonio", web: 60, ruta: "manuel-antonio-night-walk", dura: 2.5, incluye: [guia, { en: "a flashlight", es: "linterna" }] },
+  "sea kayaking tour": { en: "sea kayaking", es: "kayak de mar", web: 80, ruta: "sea-kayaking-in-manuel-antonio", dura: 3.5, incluye: [guia, { en: "snorkel gear", es: "equipo de snorkel" }, almuerzo] },
+  "nauyaca waterfalls tour": { en: "Nauyaca Waterfalls", es: "cataratas Nauyaca", web: 135, ruta: "a-day-trip-to-nauyaca-waterfalls", incluye: [guia, almuerzo] },
+  "one day corcovado": { en: "Corcovado National Park", es: "Parque Nacional Corcovado", web: 270, ruta: "corcovado-national-park-from-manuel-antonio", incluye: [guia, { en: "the boat ride", es: "viaje en bote" }, { en: "the park entrance", es: "entrada al parque" }, almuerzo] },
 }
 export const hechosDe = (tour) => HECHOS[simplificar(tour?.name ?? "")]
 /** El tour al que Epic le dice así en sus correos: el cliente contesta con ese nombre. */
