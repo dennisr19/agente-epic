@@ -18,6 +18,18 @@ export async function verIngresadas(env) {
   return { reservas: results, completa: results.length < MAXIMO }
 }
 
+/** Quién envió una reserva y a qué hora, para decirlo arriba de su ficha. Se busca por id o por código. */
+export const verOrigen = (env, { id, codigo }) =>
+  env.DB.prepare(
+    `SELECT ${MEDIO} AS medio, coalesce(p.enviado_en, r.created_at) AS cuando, r.customer_name AS cliente, h.name AS hotel, p.empresa,
+       coalesce(p.recepcionista, nullif(trim(u.name), ''), a.usuario) AS quien
+     FROM reservations r LEFT JOIN agente_pedidos p ON p.reserva_id = r.id LEFT JOIN agente_enlaces e ON e.codigo = p.codigo LEFT JOIN hotels h ON h.id = e.hotel_id
+     LEFT JOIN agente_autores a ON a.reserva_id = r.id LEFT JOIN "user" u ON u.email = a.usuario
+     WHERE r.organization_id = ?1 AND (r.id = ?2 OR r.code = ?3) LIMIT 1`,
+  )
+    .bind(env.ORGANIZACION_ID, id ?? "", codigo ?? "")
+    .first()
+
 export const anotar = (env, reserva, usuario, ahora) =>
   env.DB.prepare("INSERT OR IGNORE INTO agente_autores (reserva_id, usuario, anotado_en) VALUES (?, ?, ?)").bind(reserva, usuario, ahora)
 

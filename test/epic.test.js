@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { ajustes, conAgente, sinAgente } from "../src/epic.js"
-import { verIngresadas } from "../src/panel/ingresadas.js"
+import { verIngresadas, verOrigen } from "../src/panel/ingresadas.js"
 import { preparar } from "./base.js"
 
 const minuto = (valor) => ({ scheduledTime: Date.UTC(2026, 11, 28, 20, valor) })
@@ -67,6 +67,9 @@ test("anota quién ingresó una reserva en el formulario de Epic", async () => {
   const { reservas } = await verIngresadas({ ...env, ORGANIZACION_ID: "org_epic_ops" })
   const ver = (id) => reservas.find((fila) => fila.id === id)
   assert.deepEqual([ver("res_nueva").quien, ver("res_nueva").medio, ver("res_vieja").quien, reservas.at(-1).id], ["Ana Mora", "epic", null, "res_vieja"])
+  const origen = async (busca) => { const { quien, medio, cuando } = await verOrigen({ ...env, ORGANIZACION_ID: "org_epic_ops" }, busca); return [quien, medio, cuando > 0] }
+  assert.deepEqual(await origen({ id: "res_nueva" }), ["Ana Mora", "epic", true])
+  assert.deepEqual(await origen({ id: "res_vieja" }), [null, "epic", true])
   base.exec("DELETE FROM agente_autores; DELETE FROM reservations")
   assert.deepEqual(await enviar("otra"), [])
 })

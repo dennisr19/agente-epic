@@ -5,7 +5,7 @@ import { Aviso, cargarCatalogos, CATALOGOS, parecidos } from "./catalogo.js"
 import { cierre, completarPagos, cuentas, ranking, resumen } from "./cuentas.js"
 import { administrarEnlace, ajustar, atenderCliente, descartar, escribirCliente, esperanRespuesta, resolverSolicitud, responderPedido, traducirRespuesta, verControl, verHoteles } from "./control.js"
 import { autorizarOperacion, esDueno, guardarOperacion, guardarReparto, verOperacion, verReparto } from "./operacion.js"
-import { anotar, sinAutor, verIngresadas } from "./ingresadas.js"
+import { anotar, sinAutor, verIngresadas, verOrigen } from "./ingresadas.js"
 import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "./eliminar.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "./entradas.js"
 import { refrescar } from "../refrescar.js"
@@ -265,6 +265,7 @@ const rutas = {
     return respuesta
   },
   "GET ingresadas": ({ env }) => verIngresadas(env),
+  "GET origen": async ({ env, url }) => ({ origen: await verOrigen(env, { id: url.searchParams.get("id"), codigo: url.searchParams.get("codigo") }) }),
   "GET auditoria": ({ env, catalogos, usuario }) => verAuditoria(env, catalogos, usuario),
   async "POST agendar"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
     await agendar(env, catalogos, cuerpo, usuario, nombre, ahora)

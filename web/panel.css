@@ -25,6 +25,8 @@ main section:has(#epic-message) { display: none; }
 .ea .ea-boton.ea-peligro:hover:not(:disabled) { filter: brightness(.93); background: var(--destructive); }
 /* En las páginas de Epic, fuera del panel. */
 .ea-borrar { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-height: 40px; margin-left: auto; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--destructive); font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; }
+.ea-origen { margin: 4px 0 0; color: var(--foreground); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.ea-origen:empty { min-height: 1.4em; }
 .ea-borrar:hover { background: var(--muted); }
 .ea-borrar:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 [data-slot="sheet-footer"] > .ea-borrar { min-height: 48px; margin: 0; }

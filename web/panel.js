@@ -978,10 +978,10 @@
   function filaAuditoria(una, dueno) {
     const aviso = una.entradas ? "Falta confirmar entradas" : una.aprobar ? (una.parque ? "¿Hay entradas? Por aprobar" : "Por aprobar") : null
     const fila = h("details", { className: "ea-envio ea-registro", open: una.entradas || lineasAbiertas.has(una.id), ontoggle: () => lineasAbiertas[fila.open ? "add" : "delete"](una.id) },
-      h("summary", {}, h("strong", {}, `${una.personas} pax, ${una.tour ?? "Sin tour"}`), h("span", {}, una.origen), h("span", { className: "ea-tenue" }, momento(una.cuando)),
+      h("summary", {}, h("strong", {}, `${una.personas} pax, ${una.tour ?? "Sin tour"}`), h("span", {}, `${una.origen}, ${una.correo ? una.cliente : una.por}`), h("span", { className: "ea-tenue" }, momento(una.cuando)),
         aviso ? h("span", { className: "ea-aviso" }, aviso) : ESTADOS[una.estado] && h("span", { className: "ea-falla" }, ESTADOS[una.estado])),
       h("div", { className: "ea-linea" },
-        h("p", {}, `${[una.cliente, dicho(una.fecha, una.hora), una.codigo].join(", ")}.`, !una.correo && ` La envió ${[una.por, una.empresa].filter(Boolean).join(", ")}.`, una.correo && una.por && ` La agendó ${una.por}.`),
+        h("p", {}, `${[una.cliente, dicho(una.fecha, una.hora), una.codigo].join(", ")}.`, una.empresa && ` ${una.empresa}.`, una.correo && una.por && ` La agendó ${una.por}.`),
         h("span", { className: "ea-opciones" },
           una.entradas && dueno && [accion("Sí hay entradas", "cupo", () => confirm(`¿Hay ${una.personas} entradas del parque para el ${fechaLarga(una.fecha)}? Al cliente se le puede confirmar.`) ? { reserva: una.id, hay: true } : null, pintarAuditoria, "ea-fuerte ea-chico"), accion("No hay", "cupo", () => confirm(`¿No hay entradas? La reserva ${una.codigo} queda cancelada en Epic.`) ? { reserva: una.id, hay: false } : null, pintarAuditoria, "ea-chico")],
           una.aprobar && h("a", { className: "ea-boton ea-chico", href: `/asistente?hoteles=${una.id}` }, "Aprobar"),
@@ -1132,6 +1132,25 @@
     return control
   }
 
+  const ORIGEN = {
+    hotel: ({ quien, hotel, empresa }) => `Enviada por ${quien}, ${hotel ? `recepción de ${hotel}` : empresa ?? "enlace general"}`,
+    web: ({ cliente }) => `Pedida por ${cliente}, Página (Gmail)`,
+    whatsapp: () => "Ingresada por el recepcionista automático, WhatsApp",
+    chat: ({ quien }) => quien && `Ingresada por ${quien}, chat del agente`,
+    epic: ({ quien }) => quien && `Ingresada por ${quien}, formulario de Epic`,
+  }
+  /** Una línea con quién envió la reserva y a qué hora, al final del encabezado de Epic. */
+  async function ponerOrigen(lugar, busca) {
+    const clave = String(new URLSearchParams(busca))
+    const puesta = lugar.querySelector(":scope > .ea-origen")
+    if (puesta?.dataset.reserva === clave) return
+    puesta?.remove()
+    const linea = h("p", { className: "ea-origen", "data-reserva": clave })
+    lugar.append(linea)
+    const { origen } = await pedir(`origen?${clave}`).catch(() => ({}))
+    if (origen) linea.textContent = `${ORIGEN[origen.medio](origen) || "No se guardó quién la ingresó"} · ${momento(origen.cuando)}`
+  }
+
   let revision = null
   /** Espera a que React termine de dibujar: un nodo ajeno antes de tiempo la haría empezar de nuevo. */
   function revisarReservas() {
@@ -1140,20 +1159,24 @@
       revision = null
       const [, abierta] = /^\/reservas\/([^/]+)\/editar$/.exec(location.pathname) ?? []
       const esCodigo = (nodo) => /^[A-Z]+\d+$/.test(nodo.textContent.trim())
+      const deReact = (nodo) => Object.keys(nodo).some((clave) => clave.startsWith("__react"))
       const lista = (nodo) => nodo && !nodo.querySelector(":scope > .ea-borrar") && Object.keys(nodo.lastElementChild ?? {}).some((clave) => clave.startsWith("__reactFiber"))
       if (abierta) {
         for (const flecha of document.querySelectorAll('main button[aria-label="Volver a reservas"]'))
           if (lista(flecha.parentElement)) flecha.parentElement.append(botonBorrar("Eliminar esta reserva", false, ({ id }) => id === decodeURIComponent(abierta)))
+        for (const titulo of document.querySelectorAll("main h1")) if (deReact(titulo)) ponerOrigen(titulo.parentElement, { id: decodeURIComponent(abierta) })
         return
       }
       // La ficha que se abre al tocar una reserva, aquí y en Hoy.
       for (const pie of document.querySelectorAll('[data-slot="sheet-content"] [data-slot="sheet-footer"]')) {
         const codigo = [...pie.parentElement.querySelectorAll("span.tabular-nums")].find(esCodigo)?.textContent.trim()
         if (codigo && pie.textContent.includes("Editar reserva") && lista(pie)) pie.append(botonBorrar(`Eliminar ${codigo}`, false, (una) => una.codigo === codigo))
+        const encabezado = codigo && pie.parentElement.querySelector('[data-slot="sheet-header"]')
+        if (encabezado && deReact(encabezado)) ponerOrigen(encabezado, { codigo })
       }
       if (location.pathname !== "/reservas") return
       const vecino = document.querySelector('main a[href="/reservas/recepcionista"]')
-      if (vecino && !document.querySelector(".ea-a-auditoria") && Object.keys(vecino).some((clave) => clave.startsWith("__react")))
+      if (vecino && !document.querySelector(".ea-a-auditoria") && deReact(vecino))
         vecino.before(h("a", { className: `${vecino.className} ea-a-auditoria`, href: "/asistente?auditoria" }, "Auditoría"))
       for (const etiqueta of document.querySelectorAll("main span.tabular-nums")) {
         if (!esCodigo(etiqueta)) continue
