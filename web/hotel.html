@@ -19,7 +19,7 @@
 :root { color-scheme: dark; --noche: #0c0a09; --carta: #1a1715; --alta: #26211e; --linea: #3b3531; --tinta: #fafaf9; --tenue: #b8b0a9; --lima: #bbf451; --menta: #2ee6a6; --ambar: #ffc53d; --mal: #ff9a8f; }
 * { box-sizing: border-box; margin: 0; min-width: 0; }
 body { background: var(--noche); color: var(--tinta); font: 16px/1.45 Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; }
 img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :focus-visible { outline: 3px solid var(--lima); outline-offset: 3px; }
@@ -80,8 +80,8 @@ fieldset > h2, .campos > h2 { margin-bottom: 14px; }
 .dia[aria-pressed=true], .dia[aria-pressed=true]:hover, .opcion[aria-pressed=true] { background: var(--lima); border-color: var(--lima); color: #1a2405; }
 .otra { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--tenue); font-weight: 600; }
 .otra input { width: auto; flex: 1; max-width: 220px; }
-input, textarea { width: 100%; min-height: 54px; padding: 13px 16px; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
-input:focus, textarea:focus { border-color: var(--lima); outline: 0; }
+input, select, textarea { width: 100%; min-height: 54px; padding: 13px 16px; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
+input:focus, select:focus, textarea:focus { border-color: var(--lima); outline: 0; }
 input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; }
 ::placeholder { color: #8f8780; }
 textarea { min-height: 92px; resize: vertical; display: block; }
@@ -149,7 +149,7 @@ dialog ol { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
 dialog { width: min(480px, 100vw); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--linea); border-radius: 26px 26px 0 0; background: var(--carta); color: inherit; overflow-y: auto; }
 dialog::backdrop { background: rgb(12 10 9 / .75); }
 dialog form { display: grid; gap: 16px; }
-dialog input, dialog textarea { background: var(--noche); }
+dialog input, dialog select, dialog textarea { background: var(--noche); }
 dialog .fila > * { flex: 1; }
 #cambio-tipo .opcion { padding: 0 10px; }
 #cambio-ideas > * { flex: none; }
@@ -199,7 +199,7 @@ dialog .fila > * { flex: 1; }
   <div class="campos" style="gap:34px">
     <fieldset id="paso-tour"><h2>¿Qué tour quieren hacer?</h2><div class="tours" id="tours"></div><button type="button" class="suave" id="todos"></button></fieldset>
     <fieldset id="paso-fecha"><h2>¿Qué día?</h2><div class="fila atajos" id="fechas"></div><div class="calendario"><div class="mes"><button type="button" id="mes-antes" aria-label="Mes anterior">‹</button><b id="mes" aria-live="polite"></b><button type="button" id="mes-despues" aria-label="Mes siguiente">›</button></div><div class="dias" id="dias"></div></div></fieldset>
-    <fieldset id="paso-hora"><h2>Hora de recogida</h2><div class="fila" id="horas"></div><label class="otra">Otra hora <input type="time" id="otra-hora"></label></fieldset>
+    <fieldset id="paso-hora"><h2>Hora de recogida</h2><div class="fila" id="horas"></div><label class="otra"><span>Escoge la hora</span> <input type="time" id="otra-hora"></label><p class="tenue" id="consultar" hidden>Epic te responde si se puede a esa hora. Hasta entonces no está confirmada.</p></fieldset>
     <div class="campos" id="paso-cliente"><h2 id="de-quien">El huésped</h2>
       <label><span class="rotulo">Nombre completo</span><input name="cliente" maxlength="120" autocomplete="off" autocapitalize="words"></label>
       <div class="dos">
@@ -213,7 +213,8 @@ dialog .fila > * { flex: 1; }
       <div id="pasajeros"></div>
     </fieldset>
     <div class="campos"><h2>Precio en dólares</h2>
-      <div class="dos"><label><span class="rotulo">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
+      <p id="se-cotiza" hidden>Este tour se cotiza según cuántas personas van. Envía la reserva y Epic te confirma el precio.</p>
+      <div class="dos" id="montos"><label><span class="rotulo">Por persona</span><input name="precio" inputmode="decimal" autocomplete="off"></label>
       <label><span class="rotulo">Depósito por persona</span><input name="deposito" inputmode="decimal" autocomplete="off"></label></div>
       <p class="tenue" id="condiciones">El depósito se carga a la habitación. El 13% de impuesto no está incluido. Se puede cancelar hasta 24 horas antes.</p>
     </div>
@@ -228,7 +229,7 @@ dialog .fila > * { flex: 1; }
   <div><h2 id="cambio-titulo"></h2><p class="tenue" id="cambio-actual"></p></div>
   <div class="fila" id="cambio-tipo"><button type="button" class="opcion" value="mensaje">Escribir</button><button type="button" class="opcion" value="cambiar">Pedir cambio</button><button type="button" class="opcion" value="cancelar">Pedir cancelación</button></div>
   <div class="fila" id="cambio-ideas"></div>
-  <div class="dos" id="cambio-cuando"><label><span class="rotulo">Fecha</span><input type="date" name="fecha"></label><label><span class="rotulo">Hora de recogida</span><input type="time" name="hora"></label></div>
+  <div class="dos" id="cambio-cuando"><label><span class="rotulo">Fecha</span><input type="date" name="fecha"></label><label><span class="rotulo">Hora de recogida</span><input type="time" name="hora"><select id="cambio-horas" hidden aria-label="Hora de recogida"></select></label></div>
   <label id="cambio-cuantos"><span class="rotulo">Personas</span><input name="personas" inputmode="numeric" maxlength="2" autocomplete="off"></label>
   <label><span class="rotulo" id="cambio-nota"></span><textarea name="nota" maxlength="300"></textarea></label>
   <p class="tenue" id="cambio-aviso"></p><p class="falla" id="cambio-falla" role="alert" hidden></p>
@@ -296,7 +297,11 @@ function foto(tour, ancho, alto) {
   return Object.assign(new Image(), { alt: "", decoding: "async", onerror: ({ target }) => target.remove(), src: `https://cdn.sanity.io/images/65tupkcz/production/${archivo}.jpg?auto=format&fit=crop&q=70&w=${ancho}&h=${alto}` })
 }
 const cara = (nombre, clase = "") => nodo("span", "cara " + clase, nombre.trim().split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join(""))
-const firma = (texto, nombre) => { const caja = nodo("span", "firma"); caja.append(cara(nombre, "chica"), nodo("span", "", `${texto} ${nombre}`)); return caja }
+const diaYHora = (ms) => {
+  const parte = (formato) => new Date(ms).toLocaleString("es-CR", { ...formato, timeZone: "America/Costa_Rica" })
+  return `${parte({ weekday: "short" }).replace(".", "")} ${parte({ day: "numeric", month: "short" })}, ${parte({ hour: "numeric", minute: "2-digit" })}`
+}
+const firma = (texto, nombre, ms) => { const caja = nodo("span", "firma"); caja.append(cara(nombre, "chica"), nodo("span", "", `${texto} ${nombre}${ms ? ` · ${diaYHora(ms)}` : ""}`)); return caja }
 
 /** Botones de una sola opción. El campo libre sirve para lo que no está entre ellos. */
 function escoger(caja, clave, opciones, libre) {
@@ -315,7 +320,7 @@ function escoger(caja, clave, opciones, libre) {
 }
 function pintarTours() {
   const visibles = verTodos ? tours : tours.slice(0, 6)
-  escoger($("tours"), "tour", visibles.map((tour) => [tour.id, "tour", foto(tour.nombre, 480, 500), nodo("b", "", tour.nombre), nodo("span", "", tour.precio ? `$${tour.precio} por persona` : general ? "" : "Precio por confirmar")]))
+  escoger($("tours"), "tour", visibles.map((tour) => [tour.id, "tour", foto(tour.nombre, 480, 500), nodo("b", "", tour.nombre), nodo("span", "", tour.cotiza ? "Se cotiza según el grupo" : tour.precio ? `$${tour.precio} por persona` : general ? "" : "Precio por confirmar")]))
   $("todos").hidden = visibles.length === tours.length
   $("todos").textContent = `Ver los ${tours.length} tours`
 }
@@ -349,7 +354,7 @@ const dolares = (monto) => "$" + monto.toLocaleString("en-US", { minimumFraction
 const numero = (nombre) => Number(campos[nombre].value.replace(/[$\s]/g, "").replace(",", ".")) || 0
 const cuantos = () => Math.min(60, Math.max(1, parseInt(campos.personas.value) || 1))
 /** El boleto se llena mientras escriben: es lo mismo que recibe Epic. */
-function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio, deposito, saldo, quien: nombre, codigo }) {
+function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio, deposito, saldo, quien: nombre, codigo, enviada, cotiza, consulta, estado }) {
   const datos = (clase, filas) => {
     const lista = nodo("dl", clase)
     lista.append(...filas.filter(Boolean).map(([titulo, valor, suya]) => { const fila = nodo("div", suya); fila.append(nodo("dt", "", titulo), nodo("dd", "", valor)); return fila }))
@@ -358,17 +363,19 @@ function boleto(caja, { tour, fecha, hora, cliente, personas, habitacion, precio
   const portada = nodo("div", "foto")
   portada.append(foto(tour, 760, 340), nodo("b", "", tour ?? "Tu próxima aventura"))
   caja.replaceChildren(portada,
-    datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? hora12(hora) : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && [general ? "Recoger en" : "Habitación", habitacion], codigo && ["Código", codigo]]),
+    datos("", [["Fecha", fecha ? larga(fecha) : "Por escoger"], ["Recogida", hora ? `${hora12(hora)}${consulta && (!estado || estado === "enviada") ? ", por consultar" : ""}` : "Por escoger"], ["Huésped", cliente || "Por escribir"], ["Personas", String(personas)], habitacion && [general ? "Recoger en" : "Habitación", habitacion], codigo && ["Código", codigo]]),
     nodo("div", "corte"),
-    datos("cuenta", [precio !== undefined && ["Precio por persona", dolares(precio), deposito > 0 ? "" : "total"], deposito > 0 && ["Depósito por persona", dolares(deposito)], saldo !== null && (deposito > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
-  if (nombre) caja.append(firma(codigo ? "Enviada por" : "La envía", nombre))
+    datos("cuenta", cotiza ? [["Precio", "Se cotiza", "total"]] : [precio !== undefined && ["Precio por persona", dolares(precio), deposito > 0 ? "" : "total"], deposito > 0 && ["Depósito por persona", dolares(deposito)], saldo !== null && (deposito > 0 || precio === undefined) && ["Saldo por persona", dolares(saldo / personas), "total"]]))
+  if (nombre) caja.append(firma(codigo ? "Enviada por" : "La envía", nombre, enviada))
 }
+/** La hora que escribieron no está en el horario del tour. */
+const esConsulta = () => { const suyo = tours.find(({ id }) => id === elegido.tour); return Boolean(elegido.hora && suyo?.consulta && !suyo.horas.includes(elegido.hora)) }
 function pintarBoleto() {
   const [precio, deposito, personas] = [numero("precio"), numero("deposito"), cuantos()]
-  const tour = tours.find(({ id }) => id === elegido.tour)?.nombre
+  const { nombre: tour, cotiza } = tours.find(({ id }) => id === elegido.tour) ?? {}, consulta = esConsulta()
   $("corto").textContent = tour ?? "Nueva reserva"
   $("cuando").textContent = [elegido.fecha && new Date(elegido.fecha + "T12:00:00Z").toLocaleDateString("es-CR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }), elegido.hora && hora12(elegido.hora)].filter(Boolean).join(", ") || "Escoge tour, día y hora"
-  boleto($("resumen"), { ...elegido, tour, precio, cliente: campos.cliente.value.trim(), personas, habitacion: campos.habitacion.value.trim(), deposito, saldo: (precio - deposito) * personas, quien })
+  boleto($("resumen"), { ...elegido, tour, cotiza, consulta, precio, cliente: campos.cliente.value.trim(), personas, habitacion: campos.habitacion.value.trim(), deposito, saldo: (precio - deposito) * personas, quien })
 }
 /** Una fila por persona. La primera es el huésped, salvo que ya tenga otro nombre. */
 function pintarPasajeros() {
@@ -387,14 +394,25 @@ function elegirTour() {
   campos.precio.value = tour.precio ? tour.precio.toFixed(2) : ""
   campos.deposito.value = tour.deposito ? tour.deposito.toFixed(2) : ""
   $("pasaportes").hidden = !tour.parque
+  pintarCotiza(tour.cotiza)
   pintarHoras()
   pintarBoleto()
 }
+function pintarCotiza(si) {
+  $("se-cotiza").hidden = !si
+  $("montos").hidden = $("condiciones").hidden = Boolean(si)
+}
 function pintarHoras() {
-  const horas = tours.find(({ id }) => id === elegido.tour)?.horas ?? []
+  const { horas = [], fijo, consulta } = tours.find(({ id }) => id === elegido.tour) ?? {}
+  const otra = $("otra-hora").parentElement
+  const cerrado = Boolean(fijo && !consulta)
+  if (cerrado) $("otra-hora").value = ""
+  otra.hidden = cerrado
+  $("consultar").hidden = !consulta
+  otra.firstElementChild.textContent = consulta ? "Consultar otra hora" : "Escoge la hora"
   if (!$("otra-hora").value && !horas.includes(elegido.hora)) elegido.hora = horas.length === 1 ? horas[0] : null
   escoger($("horas"), "hora", horas.map((hora) => [hora, "opcion", hora12(hora)]), $("otra-hora"))
-  if (!elegido.tour) $("horas").append(nodo("p", "tenue", "Escoge un tour y te muestro sus horas."))
+  if (!elegido.tour) $("horas").append(nodo("p", "tenue", "Escoge primero el tour."))
 }
 function limpiar() {
   Object.assign(elegido, { tour: null, fecha: null, hora: null })
@@ -403,6 +421,7 @@ function limpiar() {
   pasajeros = []
   $("pasaportes").hidden = $("leyendo").hidden = true
   $("otra-hora").value = ""
+  pintarCotiza(false)
   mes = hoy.slice(0, 7)
   envio = crypto.randomUUID()
   pintarPasajeros()
@@ -414,7 +433,7 @@ function limpiar() {
 /** La hora si fue hoy; si no, también el día. */
 const cuando = (ms) => new Date(ms).toLocaleString("es-CR", { ...(Date.now() - ms > 72e6 && { day: "numeric", month: "short" }), hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" })
 const ESTADO = {
-  enviada: ({ avisada }) => `Pendiente de aprobación de Epic${avisada ? `. Avisado ${cuando(avisada)}` : ""}`,
+  enviada: ({ avisada, consulta, propuesta }) => propuesta ? `Epic propone las ${hora12(propuesta)}` : `${consulta ? "Hora consultada, falta la respuesta" : "Pendiente de aprobación"} de Epic${avisada ? `. Avisado ${cuando(avisada)}` : ""}`,
   recibida: ({ por }) => `Aprobada por ${por ?? "Epic"}`,
   confirmada: () => "Confirmada",
   cancelada: ({ respuesta }) => respuesta ? `No se puede: ${respuesta}` : "Cancelada",
@@ -440,8 +459,8 @@ const escribible = (reserva) => reserva.estado !== "cancelada" && faltan(reserva
 const botonCambio = (reserva) => Object.assign(nodo("button", "suave", "Pedir cambio o cancelación"), { type: "button", onclick: () => abrirCambio(reserva, "cambiar") })
 const botonEscribir = (reserva) => Object.assign(nodo("button", "suave", "Escribirle a Epic"), { type: "button", onclick: () => abrirCambio(reserva, "mensaje") })
 /** Si Epic no responde en 5 minutos, el recepcionista puede volver a hacerle sonar el teléfono. */
-const sinRespuesta = ({ estado, avisada, solicitud }) => {
-  const ultimo = solicitud?.estado === "pendiente" ? solicitud.avisada : estado === "enviada" ? avisada : null
+const sinRespuesta = ({ estado, avisada, solicitud, propuesta }) => {
+  const ultimo = solicitud?.estado === "pendiente" ? solicitud.avisada : estado === "enviada" && !propuesta ? avisada : null
   return ultimo && Date.now() - ultimo > 3e5
 }
 function botonAvisar(reserva) {
@@ -453,12 +472,22 @@ function botonAvisar(reserva) {
   } })
   return boton
 }
+/** Epic no puede a la hora consultada y propone otra: con un toque la reserva queda a esa hora. */
+function botonAceptar(reserva) {
+  const boton = Object.assign(nodo("button", "fuerte", `Aceptar las ${hora12(reserva.propuesta)}`), { type: "button", onclick: async () => {
+    boton.disabled = true
+    try { ({ reservas } = await pedir({ aceptar: reserva.id })); pintar() }
+    catch (error) { boton.disabled = false; boton.after(nodo("p", "falla", error.message)) }
+  } })
+  return boton
+}
 function pedida(reserva) {
   const { tipo, fecha, hora, personas, nota, estado, por, respuesta } = reserva.solicitud, cancela = tipo === "cancelar", escrito = tipo === "mensaje"
   const caja = nodo("div", "pedida"), texto = nodo("div")
   const titulo = escrito ? { pendiente: "Le escribiste a Epic", aceptada: respuesta ? `${por ?? "Epic"} respondió` : `${por ?? "Epic"} vio tu mensaje` }[estado] : { pendiente: cancela ? "Pediste cancelarla" : "Pediste un cambio", aceptada: `${por ?? "Epic"} aprobó ${cancela ? "la cancelación" : "el cambio"}`, rechazada: `${por ?? "Epic"} no aprobó ${cancela ? "la cancelación" : "el cambio"}` }[estado]
   const detalle = [fecha && larga(fecha), hora && hora12(hora), personas && contar(personas, "persona", "personas"), nota].filter(Boolean).join(", ")
-  texto.append(nodo("b", "", titulo), nodo("span", "tenue", estado === "rechazada" ? respuesta : escrito && respuesta ? respuesta : detalle))
+  texto.append(nodo("b", "", titulo), nodo("span", "tenue", estado === "rechazada" ? respuesta : escrito && respuesta ? respuesta : detalle),
+    firma(escrito ? "Escrito por" : cancela ? "Cancelación pedida por" : "Cambio pedido por", reserva.solicitud.quien, reserva.solicitud.enviada))
   caja.append(texto)
   if (estado === "pendiente") {
     if (!escrito) texto.append(nodo("span", "tenue", cancela ? "La reserva sigue activa hasta que Epic lo apruebe." : "La reserva sigue como estaba hasta que Epic lo apruebe."))
@@ -493,6 +522,12 @@ function abrirCambio(reserva, tipo) {
   const { elements } = pideCambio
   Object.assign(elements.fecha, { min: hoy, value: fecha })
   elements.hora.value = hora ?? ""
+  // Un tour con horario fijo solo se pasa a otra de sus horas.
+  const suyo = tours.find(({ id }) => id === reserva.tourId), fijo = Boolean(suyo?.fijo && !suyo.consulta), horas = [...new Set([hora, ...(fijo ? suyo.horas : [])])].filter(Boolean).sort()
+  elements.hora.hidden = fijo
+  $("cambio-horas").hidden = !fijo
+  $("cambio-horas").replaceChildren(...horas.map((una) => Object.assign(nodo("option", "", hora12(una)), { value: una })))
+  $("cambio-horas").value = hora ?? horas[0] ?? ""
   elements.personas.value = personas
   elements.nota.value = ""
   $("cambio-aviso").textContent = `${pronto ? "Falta menos de 24 horas, así que Epic decide si todavía se puede. " : ""}Es una solicitud: la reserva sigue igual hasta que Epic la apruebe.`
@@ -505,6 +540,7 @@ function abrirCambio(reserva, tipo) {
 }
 $("cambio-ideas").append(...IDEAS.map((idea) => Object.assign(nodo("button", "suave", idea), { type: "button", onclick: () => { pideCambio.elements.nota.value = idea; pideCambio.elements.nota.focus() } })))
 for (const boton of $("cambio-tipo").children) boton.onclick = () => tipoDeCambio(boton.value)
+$("cambio-horas").onchange = ({ target }) => { pideCambio.elements.hora.value = target.value }
 $("cambio-cerrar").onclick = () => $("cambio").close()
 pideCambio.onsubmit = async (evento) => {
   evento.preventDefault()
@@ -528,7 +564,8 @@ function ficha(reserva) {
   centro.append(nodo("span", "hora", hora12(reserva.hora)), nodo("strong", "", reserva.cliente), nodo("span", "", reserva.tour ?? "Tour por confirmar"),
     nodo("p", "tenue", [contar(reserva.personas, "persona", "personas"), reserva.habitacion && `${reserva.general ? "recoger en" : "habitación"} ${reserva.habitacion}`, reserva.pasaportes > 0 && `${reserva.pasaportes} de ${reserva.personas} pasaportes`, reserva.codigo].filter(Boolean).join(", ")))
   pie.append(nodo("span", "estado " + reserva.estado, ESTADO[reserva.estado](reserva)))
-  if (reserva.recepcionista) pie.append(firma("Enviada por", reserva.recepcionista))
+  pie.append(reserva.recepcionista ? firma("Enviada por", reserva.recepcionista, reserva.enviada) : firma("Anotada por", "Epic", reserva.anotada))
+  if (reserva.propuesta && reserva.estado === "enviada") pie.append(botonAceptar(reserva))
   if (avisable(reserva)) pie.append(botonHuesped(reserva))
   const espera = reserva.solicitud?.estado === "pendiente"
   if (!espera && sinRespuesta(reserva)) pie.append(botonAvisar(reserva))
@@ -546,12 +583,13 @@ function pintarListo() {
   const cancelada = reserva.estado === "cancelada", recibida = reserva.estado === "recibida"
   const pedidaCancelar = cancelada && reserva.solicitud?.tipo === "cancelar" && reserva.solicitud.estado === "aceptada"
   sello.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#1a2405" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
-  cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", pedidaCancelar ? "Cancelación aprobada" : cancelada ? "Epic no puede con esta" : recibida ? "¡Reserva aprobada!" : "¡Reserva enviada!"),
-    nodo("p", "tenue", pedidaCancelar ? "La reserva quedó cancelada, como la pediste." : cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} la aprobó. Puedes avisarle al huésped.` : `Gracias, ${quien}. Está pendiente de aprobación. Aquí mismo verás cuando Epic la apruebe.`))
+  cabeza.append(...(cancelada ? [] : [sello]), nodo("h2", "", pedidaCancelar ? "Cancelación aprobada" : cancelada ? "Epic no puede con esta" : recibida ? "¡Reserva aprobada!" : reserva.propuesta ? "Epic propone otra hora" : reserva.consulta ? "¡Consulta enviada!" : "¡Reserva enviada!"),
+    nodo("p", "tenue", pedidaCancelar ? "La reserva quedó cancelada, como la pediste." : cancelada ? ESTADO.cancelada(reserva) : recibida ? `${reserva.por ?? "Epic"} la aprobó. Puedes avisarle al huésped.` : reserva.propuesta ? `Pidieron las ${hora12(reserva.hora)} Epic puede a las ${hora12(reserva.propuesta)}` : reserva.consulta ? `Gracias, ${quien}. Todavía no se la confirmes al huésped. Aquí mismo verás si se puede a las ${hora12(reserva.hora)}` : `Gracias, ${quien}. Está pendiente de aprobación. Aquí mismo verás cuando Epic la apruebe.`))
   boleto(papel, { ...reserva, deposito: 0, quien: reserva.recepcionista })
   pasos.append(nodo("span", "hecho", "Enviada"), nodo("span", reserva.avisada ? "hecho" : "espera", reserva.avisada ? `Epic avisado ${cuando(reserva.avisada)}` : "Avisando a Epic"), nodo("span", cancelada ? "no" : recibida ? "hecho" : "espera", pedidaCancelar ? "Cancelada" : cancelada ? "No se puede" : recibida ? ESTADO.recibida(reserva) : "Pendiente de aprobación"))
   papel.append(pasos)
   if (reserva.solicitud) papel.append(pedida(reserva))
+  if (reserva.propuesta && !cancelada) botones.append(botonAceptar(reserva))
   if (sinRespuesta(reserva)) botones.append(botonAvisar(reserva))
   if (anterior) botones.append(Object.assign(nodo("button", "fuerte", `Otro tour para ${reserva.cliente.split(" ")[0]}`), { type: "button", onclick: repetir }))
   botones.append(avisable(reserva) ? botonHuesped(reserva) : Object.assign(nodo("button", "suave", "Ver todas"), { type: "button", onclick: () => mostrar("reservas") }))
@@ -705,7 +743,7 @@ formulario.onsubmit = async (evento) => {
   avisar("")
   try {
     const datos = Object.fromEntries(["cliente", "personas", "habitacion", "nota", "precio", "deposito"].map((nombre) => [nombre, campos[nombre].value]))
-    ;({ reservas } = await pedir({ ...elegido, ...datos, empresa, recepcionista: quien, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
+    ;({ reservas } = await pedir({ ...elegido, ...datos, consulta: esConsulta(), empresa, recepcionista: quien, envio, pasajeros: $("pasaportes").hidden ? [] : pasajeros.map(({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo }) => ({ nombre, pasaporte, edad, nacimiento, nacionalidad, tipo })) }))
     ultima = "res_hotel_" + envio
     anterior = { pasajeros, fecha: elegido.fecha, campos: { cliente: datos.cliente, personas: datos.personas, habitacion: datos.habitacion } }
     limpiar()

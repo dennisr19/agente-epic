@@ -1,6 +1,6 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
 import { avisarAlHotel, timbrar } from "./empuje.js"
-import { anotarAviso, SUYO, suyo } from "./insistir.js"
+import { anotarAviso, marcarRecibido, SUYO, suyo } from "./insistir.js"
 import { aprobar, guardarPropuesta, revisarReserva } from "./panel/cambios.js"
 import { Aviso } from "./panel/catalogo.js"
 import { leerReservas, nombreDe } from "./panel/reservas.js"
@@ -16,7 +16,7 @@ const salidaDe = ({ date, time }) => momentoSalida(date, time ?? "23:59")
 /** La última solicitud de cada reserva, para unirla a cualquier consulta con `r` como la reserva. */
 export const ULTIMA = `LEFT JOIN agente_solicitudes s ON s.id = (SELECT id FROM agente_solicitudes
   WHERE reserva_id = r.id AND estado <> 'retirada' ORDER BY enviada_en DESC, rowid DESC LIMIT 1)`
-export const COLUMNAS = "s.id AS s_id, s.tipo AS s_tipo, s.datos AS s_datos, s.nota AS s_nota, s.estado AS s_estado, s.por AS s_por, s.respuesta AS s_respuesta, s.recepcionista AS s_quien, s.sono_en AS s_sono"
+export const COLUMNAS = "s.id AS s_id, s.tipo AS s_tipo, s.datos AS s_datos, s.nota AS s_nota, s.estado AS s_estado, s.por AS s_por, s.respuesta AS s_respuesta, s.recepcionista AS s_quien, s.sono_en AS s_sono, s.enviada_en AS s_enviada"
 
 /** Un mensaje se guarda como un cambio que no cambia nada: la reserva sigue igual. */
 const tipoDe = (fila) => (JSON.parse(fila.s_datos).mensaje ? "mensaje" : fila.s_tipo)
@@ -24,7 +24,7 @@ const PIDE = { cancelar: "pide cancelar", cambiar: "pide un cambio", mensaje: "t
 
 export const comoSolicitud = (fila) =>
   fila.s_id
-    ? { id: fila.s_id, ...JSON.parse(fila.s_datos), tipo: tipoDe(fila), avisada: fila.s_sono, nota: fila.s_nota, estado: fila.s_estado, por: fila.s_por, respuesta: fila.s_respuesta, quien: fila.s_quien }
+    ? { id: fila.s_id, ...JSON.parse(fila.s_datos), tipo: tipoDe(fila), avisada: fila.s_sono, enviada: fila.s_enviada, nota: fila.s_nota, estado: fila.s_estado, por: fila.s_por, respuesta: fila.s_respuesta, quien: fila.s_quien }
     : null
 
 /** Un cambio nuevo reemplaza al que estaba esperando. Los mensajes se quedan hasta que alguien los vea. */
@@ -185,9 +185,10 @@ export async function responderSolicitud(env, { id, motivo }, usuario, nombre, a
   await env.DB.batch([
     env.DB.prepare("UPDATE agente_solicitudes SET estado = ?, respondida_en = ?, por = ?, respuesta = ? WHERE id = ? AND estado = 'pendiente'")
       .bind(respuesta === null || mensaje ? "aceptada" : "rechazada", ahora, nombre, respuesta, fila.s_id),
-    // Quien responde ya vio la reserva.
-    env.DB.prepare("UPDATE agente_pedidos SET recibido_en = ?, recibido_por = ? WHERE reserva_id = ? AND recibido_en IS NULL").bind(ahora, nombre, fila.id),
   ])
+  // Aceptar un cambio aprueba también la reserva. Contestar un mensaje no: puede faltar la hora o las entradas.
+  const sinAprobar = respuesta === null && !mensaje && (await env.DB.prepare("SELECT 1 FROM agente_pedidos WHERE reserva_id = ? AND recibido_en IS NULL").bind(fila.id).first())
+  if (sinAprobar) await marcarRecibido(env, fila.id, nombre, null, ahora)
   await refrescar(env)
   const cancela = fila.s_tipo === "cancelar"
   const cuando = { ...fila, ...(respuesta === null && !mensaje ? operacion(fila).despues : {}) }

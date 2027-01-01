@@ -1,17 +1,17 @@
 import { leerAjuste, preguntar, SOLICITUDES } from "../clientes.js"
-import { cambiarEnlace, crearEnlace, marcarRecibido, pedidosNuevos, verPedidos } from "../hoteles.js"
+import { cambiarEnlace, crearEnlace, pedidosNuevos, verPedidos } from "../hoteles.js"
+import { marcarRecibido } from "../insistir.js"
 import { porResponder, responderSolicitud, verSolicitudes } from "../solicitudes.js"
 import { avisarAlHotel, quienesSuenan } from "../empuje.js"
 import { clientesEsperando, marcarAtendido, verGmail } from "../espera.js"
 import { problemas, semanaPasada } from "../manana.js"
 import { fuentes, idiomaDe, prepararRespuesta, traducir } from "../responder.js"
 import { numeroWhatsApp } from "../texto.js"
-import { enCostaRica, fechaLegible } from "../tiempo.js"
+import { enCostaRica, fechaLegible, momentoSalida } from "../tiempo.js"
 import { aprobar, guardarPropuesta } from "./cambios.js"
 import { Aviso } from "./catalogo.js"
 import { cierre } from "./cuentas.js"
 import { esDueno } from "./operacion.js"
-import { esParque } from "../tours.js"
 import { leerReservas } from "./reservas.js"
 import { verSinAgendar } from "./historial.js"
 
@@ -125,17 +125,21 @@ export async function administrarEnlace(env, catalogos, cuerpo, usuario, ahora) 
   return verHoteles(env, catalogos, usuario)
 }
 
-/** Las entradas del parque se pueden agotar: esa aprobación es del dueño. */
-function soloDueno(env, catalogos, fila, usuario) {
-  if (esParque(catalogos.tour.find(({ id }) => id === fila.tour_id)) && !esDueno(env, usuario)) throw new Aviso("Es un tour de parque nacional. Solo el dueño lo aprueba, cuando sepa que hay entradas.")
-}
-
 /** "Aprobar" le avisa al hotel. "No se puede" además cancela la reserva, y se puede deshacer en Cambios guardados. */
-export async function responderPedido(env, catalogos, { reserva, motivo }, usuario, nombre, ahora) {
-  const fila = await env.DB.prepare("SELECT r.*, p.recibido_en FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id WHERE r.id = ?").bind(String(reserva)).first()
+export async function responderPedido(env, catalogos, { reserva, motivo, hora }, usuario, nombre, ahora) {
+  const fila = await env.DB.prepare("SELECT r.*, p.recibido_en, p.consulta FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id WHERE r.id = ?").bind(String(reserva)).first()
   if (!fila) throw new Aviso("No encontré esa reserva.")
   const texto = typeof motivo === "string" ? motivo.trim().slice(0, 300) : null
-  if (texto === null && !fila.recibido_en) soloDueno(env, catalogos, fila, usuario)
+  if (hora !== undefined) {
+    const salida = momentoSalida(fila.date, String(hora))
+    if (!salida) throw new Aviso("Escribe la hora que le propones al hotel.")
+    if (salida <= ahora) throw new Aviso("Esa hora ya pasó.")
+    if (hora === fila.time) throw new Aviso("Es la misma hora que pidieron. Toca Aprobar.")
+    const abierta = fila.status !== "cancelled" && (await env.DB.prepare("UPDATE agente_pedidos SET propuesta = ?, recibido_por = ? WHERE reserva_id = ? AND recibido_en IS NULL AND consulta = 1 RETURNING reserva_id").bind(hora, nombre, fila.id).first())
+    if (!abierta) throw new Aviso("Esa consulta ya se respondió.")
+    await avisarAlHotel(env, fila, { titulo: `Epic propone las ${hora}`, texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}. Pidieron las ${fila.time}. Ábrela para aceptarla.`, etiqueta: fila.id })
+    return verHoteles(env, catalogos, usuario)
+  }
   if (texto !== null) {
     if (!texto) throw new Aviso("Escribe el motivo, para que el hotel sepa qué decirle al huésped.")
     if (fila.status !== "cancelled") {
@@ -150,7 +154,7 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
   // Dos toques seguidos no le suenan dos veces a la recepción.
   if (texto !== null || (!fila.recibido_en && fila.status !== "cancelled"))
     await avisarAlHotel(env, fila, {
-      titulo: texto === null ? "Reserva aprobada" : "Epic no puede tomar la reserva",
+      titulo: texto === null ? (fila.consulta ? `Sí se puede a las ${fila.time}` : "Reserva aprobada") : "Epic no puede tomar la reserva",
       texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}${fila.time ? `, ${fila.time}` : ""}.${texto === null ? "" : ` ${texto}`}`,
       etiqueta: fila.id,
     })
@@ -159,8 +163,6 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
 
 /** Aceptar aplica el cambio en Epic, y se puede deshacer en Cambios guardados. Rechazar solo le responde al hotel. */
 export async function resolverSolicitud(env, catalogos, cuerpo, usuario, nombre, ahora) {
-  const cambio = typeof cuerpo.motivo !== "string" && (await env.DB.prepare("SELECT r.tour_id FROM agente_solicitudes s JOIN reservations r ON r.id = s.reserva_id WHERE s.id = ? AND s.tipo = 'cambiar' AND json_extract(s.datos, '$.mensaje') IS NULL").bind(String(cuerpo.id)).first())
-  if (cambio) soloDueno(env, catalogos, cambio, usuario)
   await responderSolicitud(env, cuerpo, usuario, nombre, ahora)
   return verHoteles(env, catalogos, usuario, ahora)
 }

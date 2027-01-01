@@ -4,7 +4,7 @@ import { anotarEntradas, entraAlParque, leerFoto, validarEntradas } from "./pane
 import { dolares } from "./panel/valores.js"
 import { refrescar } from "./refrescar.js"
 import { estrenarAparatoHotel, guardarAparatoHotel, llavePublica, quitarAparato, timbrar } from "./empuje.js"
-import { anotarAviso, avisarOtraVez, SUYO, suyo } from "./insistir.js"
+import { anotarAviso, avisarOtraVez, HORA_CONSULTADA, marcarRecibido, SUYO, suyo } from "./insistir.js"
 import { COLUMNAS, comoSolicitud, pedirCambio, ULTIMA } from "./solicitudes.js"
 import { escaparHtml, simplificar, sinDocumentos } from "./texto.js"
 import { enCostaRica, fechaLegible, momentoSalida, sumarDias } from "./tiempo.js"
@@ -15,7 +15,16 @@ const PRONTO = 12 * 60 * 60 * 1000
 const GRUPO_GRANDE = 15
 const FOTOS_DIARIAS = 80
 /** Tours del catálogo que son de una agencia o de uso interno: un hotel no los pide. */
-const INTERNOS = /intrepid|gadventures|prepagado|alquiler|transfer/i
+const INTERNOS = /intrepid|gadventures|prepagado|alquiler|transfer|^rainmaker privado$/i
+
+/**
+ * El horario que dio el dueño para el formulario de un hotel, por tour: `horas` (solo esas; sin ellas la escoge el recepcionista),
+ * `cotiza` (Epic pone el precio) o `fuera` (no se ofrece). Con `consulta`, el hotel puede preguntar por otra hora. Vive en `agente_ajustes`, con la clave `horarios:<hotel>`: se edita sin publicar.
+ */
+async function horarioDe(env, hotel) {
+  const fila = hotel && (await env.DB.prepare("SELECT valor FROM agente_ajustes WHERE clave = ?").bind(`horarios:${hotel}`).first())
+  return { tours: {}, ...(fila && JSON.parse(fila.valor)) }
+}
 
 /** El enlace general no es de ningún hotel: lo usa cualquiera, y cada aparato se identifica con un código que creó él mismo. */
 const GENERAL = "*"
@@ -49,13 +58,14 @@ function habitual(valores) {
   return mejor?.[1] >= 2 ? mejor[0] : null
 }
 
-/** Los tours que se le ofrecen a ese hotel, los que más pide primero, con sus horas, su precio y su depósito de siempre. Sin hotel, van los más pedidos y ningún precio. */
+/** Los tours que se le ofrecen a ese hotel, los que más pide primero, con su precio y su depósito de siempre. Las horas son las que dio el dueño para ese hotel; sin ellas, el recepcionista escoge la hora a mano. Sin hotel, van los más pedidos y ningún precio. */
 async function toursDe(env, hotel) {
-  const [{ results: tours }, { results: horas }, { results: cobros }] = await Promise.all([
+  const [horarios, { results: tours }, { results: veces }, { results: cobros }] = await Promise.all([
+    horarioDe(env, hotel),
     env.DB.prepare("SELECT id, name, price_cents FROM tours WHERE organization_id = ? AND active = 1").bind(env.ORGANIZACION_ID).all(),
     env.DB.prepare(
-      `SELECT tour_id, time, count(*) AS veces, sum(hotel_id = ?) AS suyas FROM reservations
-       WHERE organization_id = ? AND status <> 'cancelled' AND time IS NOT NULL GROUP BY tour_id, time`,
+      `SELECT tour_id, count(*) AS todas, sum(hotel_id = ?) AS suyas FROM reservations
+       WHERE organization_id = ? AND status <> 'cancelled' GROUP BY tour_id`,
     )
       .bind(hotel, env.ORGANIZACION_ID)
       .all(),
@@ -66,21 +76,16 @@ async function toursDe(env, hotel) {
       .bind(env.ORGANIZACION_ID, hotel)
       .all(),
   ])
-  const minutos = (hora) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5))
   return tours
     .map(({ id, name, price_cents }) => {
-      const suyas = horas.filter(({ tour_id }) => tour_id === id)
-      const pedidas = suyas.reduce((suma, { suyas: suya, veces }) => suma + (hotel ? suya ?? 0 : veces), 0)
-      // Los nocturnos guardados de madrugada son un error de captura: esa hora no se ofrece.
-      const desde = /noct/i.test(name) ? "16:00" : "05:00"
-      const elegidas = []
-      for (const { time } of suyas.filter(({ time, veces }) => time >= desde && veces >= 2).sort((a, b) => b.suyas - a.suyas || b.veces - a.veces))
-        if (elegidas.length < 4 && elegidas.every((otra) => Math.abs(minutos(otra) - minutos(time)) >= 15)) elegidas.push(time)
+      const horario = horarios.tours[id]
+      const { todas = 0, suyas = 0 } = veces.find(({ tour_id }) => tour_id === id) ?? {}
+      const pedidas = hotel ? suyas ?? 0 : todas
       const suyos = cobros.filter(({ tour_id }) => tour_id === id)
       return {
-        id, nombre: name.replace(/\s+/g, " ").trim(), horas: elegidas.sort(), pedidas, parque: entraAlParque(name),
+        id, nombre: name.replace(/\s+/g, " ").trim(), horas: horario?.horas ?? [], fijo: Boolean(horario?.horas), consulta: Boolean(horario?.horas && horarios.consulta), cotiza: Boolean(horario?.cotiza), pedidas, parque: entraAlParque(name),
         precio: hotel && (habitual(suyos.map(({ precio }) => precio)) ?? price_cents) / 100, deposito: hotel && (habitual(suyos.map(({ deposito }) => deposito)) ?? 0) / 100,
-        visible: !INTERNOS.test(name) && (price_cents > 0 || (hotel && pedidas > 0)),
+        visible: !INTERNOS.test(name) && !horario?.fuera && (horario || price_cents > 0 || (hotel && pedidas > 0)),
       }
     })
     .filter(({ visible }) => visible)
@@ -97,19 +102,19 @@ const saldo = (fila) => (fila.net_rate_cents * fila.people - fila.deposit_cents)
 
 /** Cómo va cada reserva, con los datos que Epic tiene ahora y no los que se enviaron. */
 const comoVa = (fila) => ({
-  id: fila.reserva_id, codigo: fila.code, fecha: fila.date, hora: fila.time, cliente: fila.customer_name, personas: fila.people, tour: fila.tour,
+  id: fila.reserva_id, codigo: fila.code, fecha: fila.date, hora: fila.time, cliente: fila.customer_name, personas: fila.people, tour: fila.tour, tourId: fila.tour_id, anotada: fila.created_at,
   habitacion: fila.habitacion, general: Boolean(fila.aparato), recepcionista: fila.recepcionista, enviada: fila.enviado_en,
   estado: fila.status === "cancelled" ? "cancelada" : fila.recibido_en ? "recibida" : fila.enviado_en ? "enviada" : "confirmada",
   // El precio solo sale en las que envió el propio hotel.
   saldo: fila.enviado_en && fila.net_rate_cents ? saldo(fila) : null, pasaportes: fila.ticket_count,
-  recibida: fila.recibido_en, por: fila.recibido_por, respuesta: fila.respuesta, avisada: fila.sono_en, solicitud: comoSolicitud(fila),
+  recibida: fila.recibido_en, por: fila.recibido_por, respuesta: fila.respuesta, avisada: fila.sono_en, consulta: Boolean(fila.consulta), propuesta: fila.recibido_en ? null : fila.propuesta, solicitud: comoSolicitud(fila),
 })
 
 /** Todas las reservas del hotel, las haya enviado por el enlace o las haya anotado Epic. Sin guías, y sin el precio de las que anotó Epic. */
 async function verHotel(env, enlace) {
   const { results } = await env.DB.prepare(
-    `SELECT r.id AS reserva_id, r.code, r.date, r.time, r.customer_name, r.people, r.status, r.net_rate_cents, r.deposit_cents, r.ticket_count, t.name AS tour,
-       p.habitacion, p.aparato, p.recepcionista, p.enviado_en, p.recibido_en, p.recibido_por, p.respuesta, p.sono_en, ${COLUMNAS}
+    `SELECT r.id AS reserva_id, r.created_at, r.tour_id, r.code, r.date, r.time, r.customer_name, r.people, r.status, r.net_rate_cents, r.deposit_cents, r.ticket_count, t.name AS tour,
+       p.habitacion, p.aparato, p.recepcionista, p.enviado_en, p.recibido_en, p.recibido_por, p.respuesta, p.sono_en, p.consulta, p.propuesta, ${COLUMNAS}
      FROM reservations r LEFT JOIN tours t ON t.id = r.tour_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id ${ULTIMA}
      WHERE r.organization_id = ? AND ${SUYO} ORDER BY r.date DESC, r.time DESC LIMIT 400`,
   )
@@ -151,6 +156,8 @@ async function reservar(env, enlace, cuerpo, ahora) {
   if (!tour) throw new Aviso("Escoge un tour.")
   const salida = momentoSalida(String(cuerpo.fecha), String(cuerpo.hora))
   if (!salida) throw new Aviso("Escoge la fecha y la hora.")
+  const consulta = tour.fijo && !tour.horas.includes(cuerpo.hora)
+  if (consulta && !(tour.consulta && cuerpo.consulta)) throw new Aviso(`${tour.nombre} sale a las ${tour.horas.join(" y ")}. Vuelve a abrir el enlace y escoge una de esas horas.`)
   if (salida <= ahora) throw new Aviso("Esa salida ya pasó.")
   if (salida > ahora + 400 * UN_DIA) throw new Aviso("Revisa el año de la fecha.")
   if (cliente.length < 2) throw new Aviso("Escribe el nombre del huésped.")
@@ -158,8 +165,8 @@ async function reservar(env, enlace, cuerpo, ahora) {
   if (enlace.general && !enlace.aparato) throw new Aviso("Este navegador no deja guardar datos. Ábrelo fuera del modo privado e inténtalo otra vez.")
   if (recepcionista.length < 2) throw new Aviso("Escribe tu nombre, para saber quién la envió.")
   if (!/^[a-f0-9-]{36}$/.test(cuerpo.envio ?? "")) throw new Aviso("Vuelve a abrir el enlace e inténtalo otra vez.")
-  const precio = cuerpo.precio === undefined ? (tour.precio || 0) * 100 : leerMonto(cuerpo.precio)
-  const deposito = leerMonto(cuerpo.deposito)
+  const precio = tour.cotiza ? 0 : cuerpo.precio === undefined ? (tour.precio || 0) * 100 : leerMonto(cuerpo.precio)
+  const deposito = tour.cotiza ? 0 : leerMonto(cuerpo.deposito)
   if (deposito > precio) throw new Aviso("El depósito por persona no puede ser mayor que el precio.")
   const { entradas, edades, sinPasaporte } = leerPasajeros(cuerpo.pasajeros)
   const id = `res_hotel_${cuerpo.envio}`
@@ -180,6 +187,7 @@ async function reservar(env, enlace, cuerpo, ahora) {
   const habitacion = limpio(cuerpo.habitacion, enlace.general ? 120 : 40)
   const quien = reconocido?.name ?? (escrito || enlace.hotel || recepcionista)
   const nota = [
+    consulta && HORA_CONSULTADA,
     `Enviada por ${recepcionista} desde el enlace ${enlace.general ? "general" : `de ${enlace.hotel}`}.`,
     escrito && !reconocido && `Hotel o empresa: ${escrito}.`,
     habitacion && `${enlace.general ? "Recoger en" : "Habitación"}: ${habitacion}.`,
@@ -189,9 +197,10 @@ async function reservar(env, enlace, cuerpo, ahora) {
     limpio(cuerpo.nota, 500),
   ].filter(Boolean).join(" ")
   const aviso = [
+    consulta && `Consulta las ${cuerpo.hora}: ese tour sale a las ${tour.horas.join(" y ")}.`,
     salida - ahora < PRONTO && "Sale en menos de 12 horas.",
     personas > GRUPO_GRANDE && `Es un grupo de ${personas} personas.`,
-    !precio && "Falta el precio.",
+    !precio && (tour.cotiza ? `Se cotiza: falta ponerle el precio para ${personas} ${personas === 1 ? "persona" : "personas"}.` : "Falta el precio."),
     escrito && !reconocido && `${escrito} no está entre los hoteles de Epic.`,
     tour.precio > 0 && precio > 0 && precio !== Math.round(tour.precio * 100) && `El precio es ${dolares(precio / 100)} por persona y el habitual es ${dolares(tour.precio)}.`,
   ].filter(Boolean).join(" ")
@@ -204,13 +213,13 @@ async function reservar(env, enlace, cuerpo, ahora) {
        FROM reservations WHERE organization_id = ?2 AND code LIKE 'T%'`,
     ).bind(id, env.ORGANIZACION_ID, cuerpo.fecha, cuerpo.hora, cliente, personas, tour.id, hotel, enlace.agente_id,
       precio, deposito * personas, nota, entradas.length, ahora, (enlace.general && habitacion) || null),
-    env.DB.prepare("INSERT INTO agente_pedidos (reserva_id, codigo, recepcionista, habitacion, aviso, enviado_en, aparato, empresa) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, enlace.codigo, recepcionista, habitacion || null, aviso || null, ahora, enlace.aparato ?? null, reconocido?.name ?? (escrito || null)),
+    env.DB.prepare("INSERT INTO agente_pedidos (reserva_id, codigo, recepcionista, habitacion, aviso, enviado_en, aparato, empresa, consulta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, enlace.codigo, recepcionista, habitacion || null, aviso || null, ahora, enlace.aparato ?? null, reconocido?.name ?? (escrito || null), consulta ? 1 : null),
     ...anotarEntradas(env, id, entradas),
   ])
   await refrescar(env)
   await timbrar(env, {
-    titulo: `Nueva reserva de ${quien}`,
+    titulo: `${consulta ? "Consulta de hora" : "Nueva reserva"} de ${quien}`,
     texto: `${cliente}, ${personas} pax. ${tour.nombre}, ${fechaLegible(cuerpo.fecha)}, ${cuerpo.hora}. La envió ${recepcionista}.${aviso ? ` ${aviso}` : ""}`,
     url: `/asistente?hoteles=${id}`, etiqueta: id,
   })
@@ -218,6 +227,26 @@ async function reservar(env, enlace, cuerpo, ahora) {
   // Si el correo falla ahora, el turno de cada 5 minutos lo reintenta.
   await avisarPedidos(env, ahora).catch((error) => console.error(JSON.stringify({ evento: "hotel:sin-aviso", error: String(error) })))
   return verHotel(env, enlace)
+}
+
+/** El hotel acepta la hora que Epic le propuso: la reserva pasa a esa hora y queda aprobada. */
+async function aceptarHora(env, enlace, reserva, ahora) {
+  const fila = await env.DB.prepare(
+    `SELECT r.*, p.propuesta, p.recibido_por, coalesce(p.empresa, h.name, p.recepcionista) AS hotel FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id LEFT JOIN hotels h ON h.id = r.hotel_id
+     WHERE r.id = ? AND ${SUYO} AND r.organization_id = ? AND p.propuesta IS NOT NULL AND p.recibido_en IS NULL AND r.status <> 'cancelled'`,
+  )
+    .bind(String(reserva), ...suyo(enlace), env.ORGANIZACION_ID)
+    .first()
+  if (!fila) throw new Aviso("Esa propuesta ya no está abierta. Actualiza la página para ver cómo quedó.")
+  if (momentoSalida(fila.date, fila.propuesta) <= ahora) throw new Aviso("Esa hora ya pasó. Escríbele a Epic.")
+  await env.DB.prepare("UPDATE reservations SET time = ?, updated_at = ? WHERE id = ? AND organization_id = ?").bind(fila.propuesta, ahora, fila.id, env.ORGANIZACION_ID).run()
+  await marcarRecibido(env, fila.id, fila.recibido_por, null, ahora)
+  await refrescar(env)
+  await timbrar(env, {
+    titulo: `${fila.hotel} aceptó las ${fila.propuesta}`,
+    texto: `${fila.customer_name}, ${fila.people} pax, ${fechaLegible(fila.date)}. La reserva ${fila.code} ya quedó a esa hora.`,
+    url: `/asistente?hoteles=${fila.id}`, etiqueta: `acepta-${fila.id}`,
+  })
 }
 
 /** "Nueva reserva de Los Altos": un correo al dueño por cada una, con el acceso para marcarla como recibida. */
@@ -267,7 +296,7 @@ export async function verPedidos(env) {
 
 export const pedidosNuevos = async (env) =>
   (await env.DB.prepare(
-    "SELECT count(*) AS n FROM agente_pedidos p JOIN reservations r ON r.id = p.reserva_id WHERE p.recibido_en IS NULL AND r.status <> 'cancelled'",
+    "SELECT count(*) AS n FROM agente_pedidos p JOIN reservations r ON r.id = p.reserva_id WHERE p.recibido_en IS NULL AND p.propuesta IS NULL AND r.status <> 'cancelled'",
   ).first()).n
 
 const SIGNOS = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -288,11 +317,6 @@ export async function crearEnlace(env, catalogos, { hotel, agente }, usuario, ah
 
 export const cambiarEnlace = (env, { codigo, activo }) =>
   env.DB.prepare("UPDATE agente_enlaces SET activo = ? WHERE codigo = ?").bind(activo ? 1 : 0, String(codigo)).run()
-
-export const marcarRecibido = (env, reserva, nombre, respuesta, ahora) =>
-  env.DB.prepare("UPDATE agente_pedidos SET recibido_en = coalesce(recibido_en, ?), recibido_por = coalesce(recibido_por, ?), respuesta = ? WHERE reserva_id = ?")
-    .bind(ahora, nombre, respuesta, reserva)
-    .run()
 
 /** Lee la foto de un pasaporte para llenar el formulario. Hay un tope diario porque cada lectura cuesta. */
 async function leerFotoHotel(env, enlace, { foto, fecha }, ahora) {
@@ -339,6 +363,10 @@ export async function atenderHotel(env, peticion, ahora = Date.now()) {
     if (cuerpo.avisos) return responder(await avisosHotel(env, enlace, cuerpo, ahora))
     if (cuerpo.recordar) {
       await avisarOtraVez(env, enlace, cuerpo.recordar, ahora)
+      return responder(await verHotel(env, enlace))
+    }
+    if (cuerpo.aceptar) {
+      await aceptarHora(env, enlace, cuerpo.aceptar, ahora)
       return responder(await verHotel(env, enlace))
     }
     if (cuerpo.solicitud) {

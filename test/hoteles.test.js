@@ -47,7 +47,7 @@ test("el hotel reserva desde su enlace, entra en Epic y le avisa al dueño una v
   reserva("ajena", "2027-01-12", "07:30", { customer_name: "De otro hotel" })
   const codigo = await enlace()
   const inicio = await llamar(codigo)
-  assert.deepEqual([inicio.hotel, inicio.tours[0].nombre, inicio.tours[0].horas], ["The Falls", "Manuel Antonio", ["07:30"]])
+  assert.deepEqual([inicio.hotel, inicio.tours[0].nombre, inicio.tours[0].horas], ["The Falls", "Manuel Antonio", []])
   const { reservas } = await llamar(codigo, pedido)
   assert.equal(reservas.length, 4)
   assert.deepEqual([reservas[0].estado, reservas[0].cliente, reservas[0].personas], ["enviada", "Ana Mora", 3])
@@ -168,4 +168,50 @@ test("el cierre no inventa la ganancia si falta saber un pago", async () => {
   assert.deepEqual([await dato("Facturado"), await dato("Ganancia")], ["$240", "Sin calcular"])
   base.exec("INSERT INTO agente_pagos VALUES ('1','o','guia',NULL,NULL,'salida',50,1), ('2','o','agente','a2',NULL,'porcentaje',10,1)")
   assert.deepEqual([await dato("Guías"), await dato("Comisiones"), await dato("Ganancia")], ["$50", "$12", "$178"])
+})
+
+const HORARIO = (extra) => base.prepare("INSERT INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('horarios:h1', ?, 'x', 1)").run(JSON.stringify({ tours: { t1: { horas: ["07:30", "12:30"] } }, ...extra }))
+
+test("un hotel con horario solo ofrece esas horas, y ningún otro hotel cambia", async () => {
+  base.exec("UPDATE tours SET price_cents = 6000")
+  const codigo = await enlace()
+  const sin = (await llamar(codigo)).tours.find(({ id }) => id === "t1")
+  assert.deepEqual([sin.horas, sin.fijo], [[], false])
+  assert.match((await llamar(codigo, { ...pedido, hora: null })).aviso, /Escoge la fecha y la hora/)
+  HORARIO()
+  const tour = (await llamar(codigo)).tours.find(({ id }) => id === "t1")
+  assert.deepEqual([tour.horas, tour.fijo, tour.consulta], [["07:30", "12:30"], true, false])
+  assert.match((await llamar(codigo, { ...pedido, hora: "10:00", consulta: true })).aviso, /sale a las 07:30 y 12:30/)
+  const { reservas } = await llamar(codigo, pedido)
+  assert.deepEqual([reservas[0].estado, reservas[0].recepcionista, reservas[0].enviada, reservas[0].consulta], ["enviada", "Luis", AHORA, false])
+  base.exec(`UPDATE agente_ajustes SET valor = '{"tours":{"t1":{"fuera":true}}}' WHERE clave = 'horarios:h1'`)
+  assert.ok(!(await llamar(codigo)).tours.some(({ id }) => id === "t1"))
+})
+
+test("un tour que se cotiza entra sin precio aunque lo escriban", async () => {
+  base.prepare("INSERT INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('horarios:h1', ?, 'x', 1)").run(JSON.stringify({ tours: { t1: { horas: ["07:30"], cotiza: true } } }))
+  await llamar(await enlace(), { ...pedido, precio: "50", deposito: "10" })
+  assert.deepEqual([una(`res_hotel_${pedido.envio}`).net_rate_cents, una(`res_hotel_${pedido.envio}`).deposit_cents], [0, 0])
+  assert.match(enviados[0].html, /Se cotiza: falta ponerle el precio para 3 personas/)
+})
+
+test("la hora consultada espera a Epic, que la acepta o propone otra", async () => {
+  base.exec("UPDATE tours SET price_cents = 6000")
+  HORARIO({ consulta: true })
+  const codigo = await enlace(), id = `res_hotel_${pedido.envio}`
+  assert.match((await llamar(codigo, { ...pedido, hora: "10:00" })).aviso, /sale a las/)
+  const [primera] = (await llamar(codigo, { ...pedido, hora: "10:00", consulta: true })).reservas
+  assert.deepEqual([primera.estado, primera.consulta, primera.propuesta], ["enviada", true, null])
+  assert.match(una(id).note, /^Hora por confirmar/)
+  assert.match((await llamar(codigo, { aceptar: id })).aviso, /ya no está abierta/)
+  await assert.rejects(responderPedido(env, catalogos, { reserva: id, hora: "10:00" }, DUENO, "Dennis", AHORA), /misma hora/)
+  await responderPedido(env, catalogos, { reserva: id, hora: "09:15" }, DUENO, "Dennis", AHORA)
+  const [segunda] = (await llamar(codigo)).reservas
+  assert.deepEqual([segunda.estado, segunda.hora, segunda.propuesta], ["enviada", "10:00", "09:15"])
+  const [lista] = (await llamar(codigo, { aceptar: id })).reservas
+  assert.deepEqual([lista.estado, lista.hora, lista.propuesta, lista.por], ["recibida", "09:15", null, "Dennis"])
+  assert.doesNotMatch(una(id).note, /Hora por confirmar/)
+  await llamar(codigo, { ...pedido, cliente: "Otro Huésped", hora: "11:00", consulta: true, envio: "33333333-1111-4111-8111-111111111111" })
+  await responderPedido(env, catalogos, { reserva: "res_hotel_33333333-1111-4111-8111-111111111111" }, DUENO, "Dennis", AHORA)
+  assert.deepEqual([una("res_hotel_33333333-1111-4111-8111-111111111111").time, /Hora por confirmar/.test(una("res_hotel_33333333-1111-4111-8111-111111111111").note)], ["11:00", false])
 })

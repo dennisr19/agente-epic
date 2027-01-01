@@ -1205,14 +1205,17 @@
     const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
     const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Cancelar la reserva y avisar", "recibida", () => ({ reserva: uno.id, motivo: motivo.value }), pintarHoteles))
     const nueva = uno.estado === "enviada"
+    const consulta = nueva && uno.consulta
+    const otra = h("input", { type: "time", "aria-label": "Hora que propones" })
+    const propuesta = h("div", { className: "ea-pie", hidden: true }, otra, accion("Proponer esa hora", "recibida", () => ({ reserva: uno.id, hora: otra.value }), pintarHoteles))
     const parque = nueva && /^manuel\b|corcovado/i.test(uno.tour ?? "")
     return h("div", { className: "ea-pedido", "data-reserva": uno.id }, h("div", { className: "ea-linea" },
-      h("div", {}, nueva && avisado(uno.enviada, uno.avisada, uno.avisos), h("strong", {}, nueva ? `Reserva de ${uno.hotel}: ${uno.cliente}, ${uno.personas} pax` : `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
+      h("div", {}, nueva && avisado(uno.enviada, uno.avisada, uno.avisos), h("strong", {}, nueva ? `${consulta ? "Consulta de hora" : "Reserva"} de ${uno.hotel}: ${uno.cliente}, ${uno.personas} pax` : `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
         h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
-        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `${uno.general ? "recoger en" : "habitación"} ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso), parque && h("p", { className: "ea-aviso" }, "Parque nacional: apruébala solo si hay entradas.")),
+        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `${uno.general ? "recoger en" : "habitación"} ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso), parque && h("p", { className: "ea-aviso" }, "Parque nacional: apruébala solo si hay entradas."), nueva && uno.propuesta && h("p", { className: "ea-aviso" }, `Falta que el hotel acepte las ${horaCorta(uno.propuesta)}`)),
       nueva
-        ? h("span", { className: "ea-opciones" }, accion(parque ? "Sí hay entradas, aprobar" : "Aprobar", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
-        : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Aprobada"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
+        ? h("span", { className: "ea-opciones" }, accion(`${parque ? "Sí hay entradas, aprobar" : "Aprobar"}${consulta ? ` a las ${horaCorta(uno.hora)}` : ""}`, "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), consulta && boton("Proponer otra hora", () => { propuesta.hidden = false; otra.focus() }), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
+        : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Aprobada"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), propuesta, rechazo)
   }
 
   function filaCambio(una) {

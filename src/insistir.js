@@ -16,11 +16,20 @@ export const suyo = ({ hotel_id, codigo, aparato }) => [hotel_id, codigo, aparat
 /** Lo que mandaron los hoteles y nadie en Epic ha respondido: reservas, cambios y mensajes. */
 const ESPERAN = `SELECT x.*, r.customer_name, r.people, r.date, r.time, coalesce(p.empresa, h.name, x.recepcionista) AS hotel FROM (
     SELECT 'agente_pedidos' AS tabla, reserva_id AS clave, reserva_id, codigo, recepcionista, enviado_en AS enviada, sono_en, avisos
-      FROM agente_pedidos WHERE recibido_en IS NULL
+      FROM agente_pedidos WHERE recibido_en IS NULL AND propuesta IS NULL
     UNION ALL
     SELECT 'agente_solicitudes', id, reserva_id, codigo, recepcionista, enviada_en, sono_en, avisos FROM agente_solicitudes WHERE estado = 'pendiente'
   ) x JOIN reservations r ON r.id = x.reserva_id LEFT JOIN hotels h ON h.id = r.hotel_id LEFT JOIN agente_pedidos p ON p.reserva_id = r.id
   WHERE r.status <> 'cancelled'`
+
+/** Queda en la nota mientras Epic no acepte la hora, para que se vea en cualquier pantalla de Epic. */
+export const HORA_CONSULTADA = "Hora por confirmar: el hotel la consultó."
+
+export const marcarRecibido = (env, reserva, nombre, respuesta, ahora) =>
+  env.DB.batch([
+    env.DB.prepare("UPDATE agente_pedidos SET recibido_en = coalesce(recibido_en, ?), recibido_por = ?, respuesta = ? WHERE reserva_id = ?").bind(ahora, nombre, respuesta, reserva),
+    env.DB.prepare("UPDATE reservations SET note = trim(replace(note, ?, '')) WHERE id = ? AND organization_id = ?").bind(HORA_CONSULTADA, reserva, env.ORGANIZACION_ID),
+  ])
 
 /** Anota que se avisó, para que el hotel lo vea en su enlace. */
 export const anotarAviso = (env, tabla, clave, ahora) =>
