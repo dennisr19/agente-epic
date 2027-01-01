@@ -6,6 +6,7 @@ import { aprobar, deshacer, historial } from "../src/panel/cambios.js"
 import { cargarCatalogos } from "../src/panel/catalogo.js"
 import { completarPagos } from "../src/panel/cuentas.js"
 import { eliminarReserva, recuperarReserva, vaciarEliminadas, verEliminar } from "../src/panel/eliminar.js"
+import { agendar, cambiarAgregada, responderCupo, verAuditoria, verSinAgendar } from "../src/panel/historial.js"
 import { guardarEntradas, leerPasaporte, marcarCompra, verEntradas } from "../src/panel/entradas.js"
 import { cambiarPrecio, verPrecios } from "../src/panel/precios.js"
 import { autorizarOperacion, guardarOperacion, verOperacion } from "../src/panel/operacion.js"
@@ -418,4 +419,52 @@ test("la lista de precios: el dueño cambia uno, se ve el de antes, la página a
     globalThis.fetch = red
     delete env.CORREO_DUENO
   }
+})
+
+const solicitud = (id, datos, extra = {}) => {
+  const fila = { id, remitente: "web@epic.test", asunto: "New reservation request", cuerpo: "x", recibido_en: AHORA - 1000, estado: "revisar", motivo: "Falta: hora.", datos: JSON.stringify({ tipo: "reserva", cliente: "Jane Doe", correo: "jane@example.com", tours: ["Manuel Antonio"], fecha: "2027-01-20", hora: null, personas: 2, ...datos }), ...extra }
+  const columnas = Object.keys(fila)
+  base.prepare(`INSERT INTO agente_correos (${columnas}) VALUES (${columnas.map(() => "?")})`).run(...Object.values(fila))
+}
+
+test("lo que falta se agenda con un toque y sin duplicar; la auditoría dice de dónde vino, y el parque espera al dueño", async () => {
+  env.CORREO_DUENO = YO
+  solicitud("p1", {})
+  solicitud("p2", { tours: ["Kayak al Manglar"], fecha: "2027-01-21" })
+  solicitud("p3", { cliente: "Juan Perez", correo: "juan@example.com", fecha: "2027-01-12" })
+  solicitud("p4", { cliente: "Pasada", correo: "v@example.com", fecha: "2027-01-02" })
+  const { clientes } = await verSinAgendar(env, catalogos, AHORA)
+  const de = (nombre) => clientes.find(({ cliente }) => cliente === nombre)
+  assert.deepEqual(de("Jane Doe").pedidos.map(({ nombre, motivo }) => [nombre, motivo]), [["Manuel Antonio", "Falta la hora."], ["Kayak al Manglar", "Falta la hora."]])
+  assert.deepEqual([de("Juan Perez").pedidos[0].motivo, de("Juan Perez").abierta], ["Ya existe la reserva T9 de Juan Pérez.", false])
+  assert.deepEqual([de("Pasada").pedidos[0].motivo, de("Pasada").abierta], ["La fecha ya pasó.", false])
+
+  const pedidos = [{ tour: "t1", fecha: "2027-01-20", hora: "07:40", personas: "2" }, { tour: "t2", fecha: "2027-01-21", hora: "08:30", personas: "2" }]
+  const poner = (id, unos) => agendar(env, catalogos, { id, pedidos: unos }, YO, "Dennis", AHORA)
+  await assert.rejects(poner("p1", [{ ...pedidos[0], hora: "" }]), /fecha y la hora/)
+  await assert.rejects(poner("p1", [{ ...pedidos[0], fecha: "2027-01-19" }]), /cierra los martes/)
+  await assert.rejects(poner("p1", [pedidos[0], pedidos[0]]), /dos veces/)
+  await assert.rejects(poner("p3", [{ ...pedidos[0], fecha: "2027-01-12" }]), /Ya existe la reserva T9/)
+  await poner("p1", pedidos)
+  await assert.rejects(poner("p1", pedidos), /ya se atendió/)
+  base.exec("INSERT INTO agente_enlaces (codigo, hotel_id, usuario, creado_en) VALUES ('x', 'h1', 'yo', 1)")
+  base.exec(`INSERT INTO agente_pedidos (reserva_id, codigo, recepcionista, enviado_en) VALUES ('f2', 'x', 'Rita', ${AHORA + 1})`)
+  const lineas = async () => (await verAuditoria(env, catalogos, YO)).lineas
+  assert.deepEqual((await lineas()).map(({ personas, tour, origen, entradas, aprobar }) => [personas, tour, origen, entradas, aprobar]), [
+    [3, "Manuel Antonio", "The Falls", false, true], [2, "Manuel Antonio", "Página (Gmail)", true, false], [2, "Kayak al Manglar", "Página (Gmail)", false, false],
+  ])
+  const [, { id }, otra] = await lineas()
+  assert.match(una(id).note, /^Falta confirmar entradas del parque\./)
+  await assert.rejects(responderCupo(env, { reserva: id, hay: true }, "otra@epic.test", "Otra", AHORA), /Solo el dueño/)
+  await responderCupo(env, { reserva: id, hay: true }, YO, "Dennis", AHORA)
+  await assert.rejects(responderCupo(env, { reserva: id, hay: false }, YO, "Dennis", AHORA), /Ya se había respondido/)
+  assert.match(una(id).note, /^Dennis confirmó que hay entradas/)
+  const estado = async () => [una(otra.id).status, (await lineas()).find((linea) => linea.id === otra.id).estado]
+  await cambiarAgregada(env, { reserva: otra.id }, YO, AHORA)
+  assert.deepEqual(await estado(), ["cancelled", "deshecha"])
+  await cambiarAgregada(env, { reserva: otra.id, volver: true }, YO, AHORA)
+  assert.deepEqual(await estado(), ["confirmed", "agregada"])
+  await assert.rejects(cambiarAgregada(env, { reserva: "f1" }, YO, AHORA), /No encontré/)
+  await eliminarReserva(env, { reserva: otra.id }, YO, AHORA)
+  assert.equal((await lineas()).find((linea) => linea.id === otra.id).estado, "eliminada")
 })

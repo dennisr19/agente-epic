@@ -777,15 +777,16 @@
     return [control, falla]
   }
 
-  function filaSolicitud(una) {
-    const situacion = una.respondida ? "Ya respondió" : una.preguntada ? `${una.quien === "agente" ? "El agente le escribió" : "Se le escribió"} el ${momento(una.preguntada)}` : una.motivo
-    return h("details", { className: "ea-envio" },
-      h("summary", {}, h("span", {}, h("strong", {}, una.cliente), h("span", { className: "ea-tenue" }, ` ${[una.tours.join(", "), una.fecha && fechaLarga(una.fecha), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")}`)), h("span", { className: "ea-tenue" }, situacion)),
-      una.preguntada && una.motivo && h("p", {}, una.motivo),
-      una.escrito && h("p", { className: "ea-escrito" }, una.escrito),
-      h("div", { className: "ea-pie" },
-        boton("Pasar al chat", () => alChat(una.texto)),
-        accion("Ya está atendida", "descartar", () => ({ id: una.id }), pintarControl)))
+  /** Un cliente al que ya se le respondió y sigue sin reserva, con el motivo de cada tour. */
+  function filaSolicitud(una, tours, suyas) {
+    const agenda = una.abierta && agendarPara(una, tours)
+    const escrita = suyas.find(({ preguntada }) => preguntada)
+    return h("div", { className: "ea-pedido" }, h("div", { className: "ea-linea" },
+      h("div", {}, h("strong", {}, una.cliente),
+        una.pedidos.map((uno) => h("p", {}, `${[uno.nombre, uno.fecha && dicho(uno.fecha, uno.hora), uno.personas && cuenta(uno.personas, "persona", "personas")].filter(Boolean).join(", ")}. `, uno.motivo && h("span", { className: "ea-aviso" }, uno.motivo))),
+        una.motivo && h("p", { className: "ea-aviso" }, una.motivo),
+        h("p", { className: "ea-tenue" }, escrita ? `${escrita.quien === "agente" ? "El agente le escribió" : "Se le escribió"} el ${momento(escrita.preguntada)}${escrita.respondida ? " y ya respondió" : ""}` : `Escribió el ${momento(una.recibido)}`)),
+      h("span", { className: "ea-opciones" }, agenda && boton("Agendar", agenda.abrir, "ea-fuerte ea-chico"), verCorreo(una.id), suyas.length > 0 && accion("Ya está atendida", "descartar", () => ({ ids: suyas.map(({ id }) => id) }), pintarControl, "ea-chico"))), agenda && agenda.nodo)
   }
 
   /** La respuesta lista: arriba en español para entenderla y cambiarla, abajo lo que recibe el cliente. */
@@ -835,7 +836,8 @@
   }
 
   /** Un cliente al que nadie le ha respondido, con lo que pidió y por dónde contestarle. */
-  function filaCliente(una) {
+  function filaCliente(una, pendiente, tours) {
+    const agenda = pendiente?.abierta && agendarPara(pendiente, tours)
     const redaccion = una.respuesta && redaccionPara(una)
     const abrir = (nombre, href, clase = "") => h("a", { className: `ea-boton ${clase}`, href, target: "_blank", rel: "noopener" }, nombre)
     return h("div", { className: "ea-pedido", "data-cliente": una.ids.join(" ") }, h("div", { className: "ea-linea" },
@@ -843,25 +845,31 @@
         h("p", {}, [una.tours.join(", "), una.fechas.map(fechaLarga).join(" o "), una.personas && `${una.personas} pax`].filter(Boolean).join(", ")),
         una.escribio && h("p", { className: "ea-mensaje" }, una.escribio),
         h("p", { className: "ea-tenue" }, [una.hotel, una.telefono, una.correo].filter(Boolean).join(", ")), una.motivos.filter(Boolean).map((motivo) => h("p", { className: "ea-aviso" }, motivo))),
-      h("span", { className: "ea-opciones" }, redaccion && boton("Ver la respuesta", redaccion.abrir, "ea-fuerte"), una.whatsapp && abrir("WhatsApp", `https://wa.me/${una.whatsapp}`), abrir("Abrir el correo", `https://mail.google.com/mail/#all/${una.id}`),
-        boton("Pasar al chat", () => alChat(una.texto)), accion("Ya le respondí", "atender", () => ({ id: una.id }), pintarControl))), redaccion && redaccion.nodo)
+      h("span", { className: "ea-opciones" }, redaccion && boton("Ver la respuesta", redaccion.abrir, "ea-fuerte"), agenda && boton("Agendar", agenda.abrir), una.respuesta?.sinEntradas && h("a", { className: "ea-boton ea-fuerte", href: "/asistente?auditoria" }, "¿Hay entradas?"), una.whatsapp && abrir("WhatsApp", `https://wa.me/${una.whatsapp}`), abrir("Abrir el correo", `https://mail.google.com/mail/#all/${una.id}`),
+        boton("Pasar al chat", () => alChat(una.texto)), accion("Ya le respondí", "atender", () => ({ id: una.id }), pintarControl))), redaccion && redaccion.nodo, agenda && agenda.nodo)
   }
   let clientePorMostrar = new URLSearchParams(location.search).get("control")
 
-  function pintarControl({ problemas, esperan, gmail, solicitudes, semana, solo, dueno }) {
+  function pintarControl({ problemas, esperan, gmail, solicitudes, sinAgendar, semana, solo, confirma, dueno }) {
+    const suyo = (una) => sinAgendar.clientes.find(({ ids }) => ids.some((id) => una.ids.includes(id)))
+    const enEspera = new Set(esperan.map(suyo))
+    const restan = sinAgendar.clientes.filter((una) => !enEspera.has(una))
     vistaControl.replaceChildren(
       ...(gmail.falla ? [h("section", { className: "ea-tarjeta ea-seccion" }, h("header", {}, h("h2", { className: "ea-falla" }, "Epic no puede leer Gmail"), h("p", {}, `Falla desde el ${momento(gmail.falla.desde)}. Lo que pidan por la página no entra hasta que se vuelva a conectar. Revisa el correo a mano.`)))] : []),
       seccion(esperan.length ? `Clientes sin responder: ${esperan.length}` : "Clientes sin responder", esperan.length ? "El que más espera va primero. Suena en tu teléfono hasta que alguien le responda. Si contestas por correo, sale solo de esta lista." : "Todos los clientes tienen respuesta.",
-        esperan.map(filaCliente),
+        esperan.map((una) => filaCliente(una, suyo(una), sinAgendar.tours)),
         h("div", { className: "ea-linea" },
-          h("p", {}, solo ? "Respuestas automáticas encendidas: el agente contesta solo cuando conoce el tour, el precio y la hora. Lo dudoso te lo deja aquí." : "Respuestas automáticas apagadas: nada le llega a un cliente hasta que toques Enviar."),
+          h("p", {}, confirma ? "Confirmaciones automáticas encendidas: cuando un cliente acepta tour, fecha, hora y precio, el agente le confirma. Los parques nacionales esperan a que digas si hay entradas." : "Confirmaciones automáticas apagadas."),
+          dueno && h("span", {}, accion(confirma ? "Apagar confirmaciones" : "Encender confirmaciones", "ajuste", () => confirma || confirm("El agente le confirma solo al cliente que ya aceptó todo. Los parques nacionales siguen esperando tu respuesta. ¿Encender?") ? { confirma: !confirma } : null, pintarControl))),
+        h("div", { className: "ea-linea" },
+          h("p", {}, solo ? "Respuestas automáticas encendidas: el agente contesta solo cuando conoce el tour, el precio y la hora. Lo dudoso te lo deja aquí." : "Respuestas automáticas a clientes nuevos apagadas: no les llega nada hasta que toques Enviar."),
           dueno && h("span", {}, accion(solo ? "Apagar respuestas automáticas" : "Encender respuestas automáticas", "ajuste", () => solo || confirm("Desde ahora el agente les va a contestar solo a los clientes nuevos, sin que veas el correo antes. ¿Encender?") ? { solo: !solo } : null, pintarControl)))),
       seccion("Reservas por corregir", problemas.length ? "Toca Corregir y el chat abre con la frase lista." : "Todo está en orden en las reservas próximas.",
         problemas.map((uno) => h("div", { className: "ea-linea" },
           h("div", {}, h("strong", {}, `${uno.codigo}, ${uno.cliente}`), h("p", { className: "ea-tenue" }, `${uno.tour}, ${fechaLarga(uno.fecha)}${uno.hora ? `, ${uno.hora}` : ""}`), h("p", {}, uno.texto)),
           boton("Corregir", () => alChat(uno.pedir), "ea-chico")))),
-      seccion("Ya respondidas, sin registrar en Epic", solicitudes.length ? "Les falta un dato o necesitan que alguien decida." : "No queda ninguna por registrar.",
-        solicitudes.map(filaSolicitud)),
+      seccion("Ya respondidas, sin registrar en Epic", restan.length ? "Les falta un dato o necesitan que alguien decida." : "No queda ninguna por registrar.",
+        restan.map((una) => filaSolicitud(una, sinAgendar.tours, solicitudes.filter(({ id }) => una.ids.includes(id))))),
       seccion("Cierre de la semana pasada", null, h("div", { className: "ea-suyo ea-cierre" }, bloque(semana))),
     )
     if (clientePorMostrar) vistaControl.querySelector(`[data-cliente~="${CSS.escape(clientePorMostrar)}"]`)?.scrollIntoView({ block: "center" })
@@ -937,6 +945,53 @@
       h("div", { className: "ea-quien" }, h("span", { className: "ea-cara", "aria-hidden": "true" }, una.quien ? una.quien.split(/\s+/).slice(0, 2).map(([letra]) => letra.toUpperCase()).join("") : "?"), h("div", {}, h("strong", {}, nombre), h("p", { className: "ea-tenue" }, MEDIOS[una.medio]))),
       h("span", { className: una.cancelada ? "ea-falla" : situacion === "Por aprobar" ? "ea-aviso" : "ea-tenue" }, situacion))
   }
+
+  const dicho = (fecha, hora) => `${fechaLarga(fecha)}${hora ? `, ${horaCorta(hora)}` : ""}`
+  const horaCorta = (hora) => new Date(`2000-01-01T${hora}:00Z`).toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })
+  const verCorreo = (id) => h("a", { className: "ea-boton ea-chico", href: `https://mail.google.com/mail/#all/${id}`, target: "_blank", rel: "noopener" }, "Ver el correo")
+
+  /** El formulario para agendar a un cliente con el dato que faltaba. */
+  function agendarPara(una, tours) {
+    const campo = (nombre, control) => h("label", {}, h("span", {}, nombre), control)
+    const abiertos = una.pedidos.filter(({ hecha, pasada }) => !hecha && !pasada)
+    const filas = (abiertos.length ? abiertos : [{}]).map((uno) => {
+      const tour = elegir("Tour", tours, uno.tour ?? "", () => {}, "Elige el tour")
+      const fecha = h("input", { type: "date", min: hoyEnCostaRica(), value: uno.fecha ?? "" })
+      const hora = h("input", { type: "time", value: uno.hora ?? "" })
+      const personas = h("input", { type: "number", min: 1, max: 200, inputMode: "numeric", value: uno.personas ?? "" })
+      const nodo = h("div", { className: "ea-agendar" }, campo("Tour", tour), campo("Fecha", fecha), campo("Hora", hora), campo("Personas", personas),
+        abiertos.length > 1 && boton("Quitar", () => { filas.splice(filas.indexOf(fila), 1); nodo.remove() }, "ea-chico"))
+      const fila = { nodo, leer: () => ({ tour: tour.value, fecha: fecha.value, hora: hora.value, personas: personas.value }) }
+      return fila
+    })
+    const nodo = h("div", { hidden: true }, filas.map((fila) => fila.nodo),
+      h("div", { className: "ea-pie" }, accion("Agendar en Epic", "agendar", () => ({ id: una.id, pedidos: filas.map(({ leer }) => leer()) }), pintarControl, "ea-fuerte"), h("span", { className: "ea-tenue" }, "No se le escribe al cliente.")))
+    return { nodo, abrir: () => { nodo.hidden = !nodo.hidden } }
+  }
+
+  // ----------------------------------------------------------- Auditoría
+
+  const vistaAuditoria = h("div", { className: "ea-hoja" })
+  const lineasAbiertas = new Set()
+  const ESTADOS = { deshecha: "Cancelada", eliminada: "Eliminada" }
+
+  function filaAuditoria(una, dueno) {
+    const aviso = una.entradas ? "Falta confirmar entradas" : una.aprobar ? (una.parque ? "¿Hay entradas? Por aprobar" : "Por aprobar") : null
+    const fila = h("details", { className: "ea-envio ea-registro", open: una.entradas || lineasAbiertas.has(una.id), ontoggle: () => lineasAbiertas[fila.open ? "add" : "delete"](una.id) },
+      h("summary", {}, h("strong", {}, `${una.personas} pax, ${una.tour ?? "Sin tour"}`), h("span", {}, una.origen), h("span", { className: "ea-tenue" }, momento(una.cuando)),
+        aviso ? h("span", { className: "ea-aviso" }, aviso) : ESTADOS[una.estado] && h("span", { className: "ea-falla" }, ESTADOS[una.estado])),
+      h("div", { className: "ea-linea" },
+        h("p", {}, `${[una.cliente, dicho(una.fecha, una.hora), una.codigo].join(", ")}.`, !una.correo && ` La envió ${[una.por, una.empresa].filter(Boolean).join(", ")}.`, una.correo && una.por && ` La agendó ${una.por}.`),
+        h("span", { className: "ea-opciones" },
+          una.entradas && dueno && [accion("Sí hay entradas", "cupo", () => confirm(`¿Hay ${una.personas} entradas del parque para el ${fechaLarga(una.fecha)}? Al cliente se le puede confirmar.`) ? { reserva: una.id, hay: true } : null, pintarAuditoria, "ea-fuerte ea-chico"), accion("No hay", "cupo", () => confirm(`¿No hay entradas? La reserva ${una.codigo} queda cancelada en Epic.`) ? { reserva: una.id, hay: false } : null, pintarAuditoria, "ea-chico")],
+          una.aprobar && h("a", { className: "ea-boton ea-chico", href: `/asistente?hoteles=${una.id}` }, "Aprobar"),
+          una.estado !== "eliminada" && h("a", { className: "ea-boton ea-chico", href: `/reservas/${una.id}/editar` }, "Abrir la reserva"), una.correo && verCorreo(una.correo),
+          una.correo && una.estado === "agregada" && !una.entradas && accion("Deshacer", "agregada", () => confirm(`¿Deshacer la reserva ${una.codigo} de ${una.cliente}? Queda cancelada en Epic y la puedes volver a poner.`) ? { reserva: una.id } : null, pintarAuditoria, "ea-chico"),
+          una.correo && una.estado === "deshecha" && accion("Volver a ponerla", "agregada", () => ({ reserva: una.id, volver: true }), pintarAuditoria, "ea-chico"))))
+    return fila
+  }
+
+  const pintarAuditoria = ({ lineas, dueno }) => vistaAuditoria.replaceChildren(seccion("Auditoría", lineas.length ? "Cada reserva que entró por la página o por un hotel, y cuándo se agregó." : "Todavía no ha entrado ninguna reserva por la página ni por un hotel.", lineas.map((una) => filaAuditoria(una, dueno))))
 
   function pintarIngresadas({ reservas, completa }) {
     const resultado = h("div", { className: "ea-dias" })
@@ -1097,6 +1152,9 @@
         if (codigo && pie.textContent.includes("Editar reserva") && lista(pie)) pie.append(botonBorrar(`Eliminar ${codigo}`, false, (una) => una.codigo === codigo))
       }
       if (location.pathname !== "/reservas") return
+      const vecino = document.querySelector('main a[href="/reservas/recepcionista"]')
+      if (vecino && !document.querySelector(".ea-a-auditoria") && Object.keys(vecino).some((clave) => clave.startsWith("__react")))
+        vecino.before(h("a", { className: `${vecino.className} ea-a-auditoria`, href: "/asistente?auditoria" }, "Auditoría"))
       for (const etiqueta of document.querySelectorAll("main span.tabular-nums")) {
         if (!esCodigo(etiqueta)) continue
         const codigo = etiqueta.textContent.trim()
@@ -1124,12 +1182,13 @@
     const motivo = h("input", { "aria-label": "Motivo para el hotel", placeholder: "Motivo, por ejemplo: ese día no hay cupo", maxLength: 300 })
     const rechazo = h("div", { className: "ea-pie", hidden: true }, motivo, accion("Cancelar la reserva y avisar", "recibida", () => ({ reserva: uno.id, motivo: motivo.value }), pintarHoteles))
     const nueva = uno.estado === "enviada"
+    const parque = nueva && /^manuel\b|corcovado/i.test(uno.tour ?? "")
     return h("div", { className: "ea-pedido", "data-reserva": uno.id }, h("div", { className: "ea-linea" },
       h("div", {}, nueva && avisado(uno.enviada, uno.avisada, uno.avisos), h("strong", {}, nueva ? `Reserva de ${uno.hotel}: ${uno.cliente}, ${uno.personas} pax` : `${uno.hotel}: ${uno.cliente}, ${uno.personas} pax`),
         h("p", {}, `${uno.tour ?? "Sin tour"}, ${fechaLarga(uno.fecha)}, ${uno.hora ?? "sin hora"}`),
-        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `${uno.general ? "recoger en" : "habitación"} ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso)),
+        h("p", { className: "ea-tenue" }, [uno.codigo, uno.habitacion && `${uno.general ? "recoger en" : "habitación"} ${uno.habitacion}`, uno.saldo !== null && `saldo $${uno.saldo}`, uno.pasaportes > 0 && `${uno.pasaportes} de ${uno.personas} pasaportes`, `la envió ${uno.recepcionista} el ${momento(uno.enviada)}`].filter(Boolean).join(", ")), uno.aviso && h("p", { className: "ea-aviso" }, uno.aviso), parque && h("p", { className: "ea-aviso" }, "Parque nacional: apruébala solo si hay entradas.")),
       nueva
-        ? h("span", { className: "ea-opciones" }, accion("Aprobar", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
+        ? h("span", { className: "ea-opciones" }, accion(parque ? "Sí hay entradas, aprobar" : "Aprobar", "recibida", () => ({ reserva: uno.id }), pintarHoteles, "ea-fuerte"), boton("No se puede", () => { rechazo.hidden = false; motivo.focus() }))
         : h("span", { className: "ea-tenue" }, uno.recibida ? `${uno.estado === "cancelada" ? "Cancelada" : "Aprobada"} por ${uno.por ?? "Epic"} en ${tardo(uno.recibida - uno.enviada)}` : RECIBO[uno.estado])), rechazo)
   }
 
@@ -1585,7 +1644,7 @@
 
   // --------------------------------------------------------------- Marco
 
-  const vistas = { chat: ["Chat", vistaChat], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], precios: ["Precios", vistaPrecios], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], eliminar: ["Eliminar", vistaEliminar], cambios: ["Cambios guardados", historia] }
+  const vistas = { chat: ["Chat", vistaChat], auditoria: ["Auditoría", vistaAuditoria], operacion: ["Operación", hoja], mapa: ["Mapa", vistaMapa], ingresadas: ["Ingresadas", vistaIngresadas], hoteles: ["Hoteles", vistaHoteles], precios: ["Precios", vistaPrecios], entradas: ["Entradas", vistaEntradas], control: ["Control", vistaControl], eliminar: ["Eliminar", vistaEliminar], cambios: ["Cambios guardados", historia] }
   const cuerpo = h("div", { className: "ea-cuerpo" }, vistaChat)
   const pestanas = Object.fromEntries(Object.entries(vistas).map(([clave, [nombre]]) => [clave,
     h("button", { type: "button", role: "tab", "aria-selected": String(clave === "chat"), onclick: () => (clave === "operacion" ? abrirOperacion() : mostrar(clave)) }, nombre)]))
@@ -1597,6 +1656,7 @@
     if (clave === "entradas") cargarEntradas()
     if (clave === "control") abrirVista(vistaControl, "control", pintarControl)
     if (clave === "precios") abrirVista(vistaPrecios, "precios", pintarPrecios)
+    if (clave === "auditoria") abrirVista(vistaAuditoria, "auditoria", pintarAuditoria)
     if (clave === "ingresadas") abrirVista(vistaIngresadas, "ingresadas", pintarIngresadas)
     if (clave === "eliminar") abrirVista(vistaEliminar, "eliminar", pintarEliminar)
     if (clave === "mapa") abrirMapa()
@@ -1638,7 +1698,7 @@
     cargarCorreos()
     // Los correos del agente traen aquí directo.
     const enlace = new URLSearchParams(location.search)
-    const vista = ["mapa", "ingresadas", "hoteles", "precios", "entradas", "control", "eliminar"].find((clave) => enlace.has(clave))
+    const vista = ["auditoria", "mapa", "ingresadas", "hoteles", "precios", "entradas", "control", "eliminar"].find((clave) => enlace.has(clave))
     if (enlace.get("operacion")) abrirOperacion(enlace.get("operacion"))
     else if (enlace.has("reparto")) abrirReparto()
     else if (vista) mostrar(vista)

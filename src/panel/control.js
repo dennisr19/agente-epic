@@ -11,17 +11,21 @@ import { aprobar, guardarPropuesta } from "./cambios.js"
 import { Aviso } from "./catalogo.js"
 import { cierre } from "./cuentas.js"
 import { esDueno } from "./operacion.js"
+import { esParque } from "../tours.js"
 import { leerReservas } from "./reservas.js"
+import { verSinAgendar } from "./historial.js"
 
 /** Todo lo que espera a una persona: reservas por corregir, solicitudes sin registrar y la última semana. */
 export async function verControl(env, catalogos, usuario, ahora) {
-  const [filas, { results }, permiso, semana, grupos, gmail] = await Promise.all([
+  const [filas, { results }, permiso, semana, grupos, gmail, sinAgendar, confirma] = await Promise.all([
     leerReservas(env, enCostaRica(ahora).fecha),
     env.DB.prepare(`${SOLICITUDES} ORDER BY c.recibido_en DESC LIMIT 30`).all(),
     leerAjuste(env, "responder_solo"),
     cierre(env, catalogos, semanaPasada(ahora)),
     clientesEsperando(env, ahora),
     verGmail(env),
+    verSinAgendar(env, catalogos, ahora),
+    leerAjuste(env, "confirmar_solo"),
   ])
   const de = await fuentes(env)
   const esperan = await Promise.all(
@@ -44,7 +48,7 @@ export async function verControl(env, catalogos, usuario, ahora) {
         preguntada: correo.enviada_en, respondida: correo.respondida_en, quien: correo.escribio, escrito: correo.en_espanol,
       }
     })
-  return { problemas: problemas(catalogos, filas, ahora), esperan, gmail, solicitudes, semana, solo: permiso?.valor === "si", dueno: esDueno(env, usuario) }
+  return { problemas: problemas(catalogos, filas, ahora), esperan, gmail, solicitudes, sinAgendar, semana, solo: permiso?.valor === "si", confirma: confirma?.valor === "si", dueno: esDueno(env, usuario) }
 }
 
 const leerSolicitud = async (env, id) => {
@@ -64,7 +68,8 @@ export async function escribirCliente(env, catalogos, { id, texto, es }, usuario
   const grupo = (await clientesEsperando(env, ahora)).find(({ ids }) => ids.includes(String(id)))
   if (!grupo) throw new Aviso("A este cliente ya se le respondió.")
   const escrito = leerTexto(texto)
-  const { idioma, tema } = await prepararRespuesta(env, grupo, await fuentes(env), ahora) ?? {}
+  const { idioma, tema, sinEntradas } = await prepararRespuesta(env, grupo, await fuentes(env), ahora) ?? {}
+  if (sinEntradas) throw new Aviso("Primero di en Auditoría si hay entradas del parque.")
   if (!idioma) throw new Aviso("Este cliente no dejó un correo.")
   const problema = await preguntar(env, grupo.filas.at(-1), { texto: escrito, es: es ? leerTexto(es) : null, idioma, tema }, usuario, ahora)
   if (problema) throw new Aviso(problema)
@@ -87,16 +92,16 @@ export async function atenderCliente(env, catalogos, { id }, usuario, nombre, ah
   return verControl(env, catalogos, usuario, ahora)
 }
 
-export async function descartar(env, catalogos, { id }, usuario, ahora) {
-  const correo = await leerSolicitud(env, id)
-  await env.DB.prepare("UPDATE agente_correos SET estado = 'descartado', motivo = ? WHERE id = ?").bind(`Atendida por ${usuario}.`, correo.id).run()
+export async function descartar(env, catalogos, { ids }, usuario, ahora) {
+  const correos = await Promise.all((Array.isArray(ids) ? ids : []).slice(0, 30).map((id) => leerSolicitud(env, id)))
+  for (const correo of correos) await env.DB.prepare("UPDATE agente_correos SET estado = 'descartado', motivo = ? WHERE id = ?").bind(`Atendida por ${usuario}.`, correo.id).run()
   return verControl(env, catalogos, usuario, ahora)
 }
 
-export async function ajustar(env, catalogos, { solo }, usuario, ahora) {
+export async function ajustar(env, catalogos, { solo, confirma }, usuario, ahora) {
   if (!esDueno(env, usuario)) throw new Aviso("Solo el dueño puede cambiar esto.")
-  await env.DB.prepare("INSERT OR REPLACE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES ('responder_solo', ?, ?, ?)")
-    .bind(solo ? "si" : "no", usuario, ahora)
+  await env.DB.prepare("INSERT OR REPLACE INTO agente_ajustes (clave, valor, usuario, cambiado_en) VALUES (?, ?, ?, ?)")
+    .bind(confirma === undefined ? "responder_solo" : "confirmar_solo", (confirma ?? solo) ? "si" : "no", usuario, ahora)
     .run()
   return verControl(env, catalogos, usuario, ahora)
 }
@@ -120,11 +125,17 @@ export async function administrarEnlace(env, catalogos, cuerpo, usuario, ahora) 
   return verHoteles(env, catalogos, usuario)
 }
 
+/** Las entradas del parque se pueden agotar: esa aprobación es del dueño. */
+function soloDueno(env, catalogos, fila, usuario) {
+  if (esParque(catalogos.tour.find(({ id }) => id === fila.tour_id)) && !esDueno(env, usuario)) throw new Aviso("Es un tour de parque nacional. Solo el dueño lo aprueba, cuando sepa que hay entradas.")
+}
+
 /** "Aprobar" le avisa al hotel. "No se puede" además cancela la reserva, y se puede deshacer en Cambios guardados. */
 export async function responderPedido(env, catalogos, { reserva, motivo }, usuario, nombre, ahora) {
   const fila = await env.DB.prepare("SELECT r.*, p.recibido_en FROM reservations r JOIN agente_pedidos p ON p.reserva_id = r.id WHERE r.id = ?").bind(String(reserva)).first()
   if (!fila) throw new Aviso("No encontré esa reserva.")
   const texto = typeof motivo === "string" ? motivo.trim().slice(0, 300) : null
+  if (texto === null && !fila.recibido_en) soloDueno(env, catalogos, fila, usuario)
   if (texto !== null) {
     if (!texto) throw new Aviso("Escribe el motivo, para que el hotel sepa qué decirle al huésped.")
     if (fila.status !== "cancelled") {
@@ -148,6 +159,8 @@ export async function responderPedido(env, catalogos, { reserva, motivo }, usuar
 
 /** Aceptar aplica el cambio en Epic, y se puede deshacer en Cambios guardados. Rechazar solo le responde al hotel. */
 export async function resolverSolicitud(env, catalogos, cuerpo, usuario, nombre, ahora) {
+  const cambio = typeof cuerpo.motivo !== "string" && (await env.DB.prepare("SELECT r.tour_id FROM agente_solicitudes s JOIN reservations r ON r.id = s.reserva_id WHERE s.id = ? AND s.tipo = 'cambiar' AND json_extract(s.datos, '$.mensaje') IS NULL").bind(String(cuerpo.id)).first())
+  if (cambio) soloDueno(env, catalogos, cambio, usuario)
   await responderSolicitud(env, cuerpo, usuario, nombre, ahora)
   return verHoteles(env, catalogos, usuario, ahora)
 }

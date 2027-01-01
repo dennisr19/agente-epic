@@ -2,10 +2,11 @@ import { leerAjuste, loNuevo, solicitudDe } from "./clientes.js"
 import { timbrar } from "./empuje.js"
 import { leerReserva } from "./ia.js"
 import { refrescar } from "./refrescar.js"
+import { cerrar, crear, repetida } from "./registro.js"
 import { pedidosDe } from "./responder.js"
-import { simplificar } from "./texto.js"
+import { simplificar, sinDocumentos } from "./texto.js"
 import { fechaLegible, momentoSalida } from "./tiempo.js"
-import { delCatalogo, estaCerrado, hechosDe } from "./tours.js"
+import { delCatalogo, esParque, estaCerrado, hechosDe } from "./tours.js"
 
 /** Más personas de las que lleva un solo guía. */
 const GRUPO_GRANDE = 15
@@ -20,25 +21,6 @@ const autorizado = (env, remitente) =>
     .map((valor) => valor.trim().toLowerCase())
     .filter(Boolean)
     .some((valor) => (valor.includes("@") ? remitente === valor : remitente.endsWith(`@${valor}`)))
-
-async function repetida(env, datos, tour) {
-  const { results } = await env.DB.prepare(
-    `SELECT code, customer_name, note, people FROM reservations WHERE organization_id = ? AND date = ? AND tour_id = ?
-     AND status <> 'cancelled'`,
-  )
-    .bind(env.ORGANIZACION_ID, datos.fecha, tour.id)
-    .all()
-  const palabras = (nombre) => simplificar(nombre ?? "").split(" ")
-  const nombre = palabras(datos.cliente)
-  // "Ana Pérez" y "Ana Perez Mora" son la misma persona, y "Ana" también si van las mismas personas; el correo o el teléfono también la delatan.
-  return results.find(({ customer_name, note, people }) => {
-    const otro = palabras(customer_name)
-    const [corto, largo] = nombre.length < otro.length ? [nombre, otro] : [otro, nombre]
-    const mismoDato = [datos.correo, datos.telefono].some((dato) => dato && note?.toLowerCase().includes(dato.toLowerCase()))
-    const incluido = corto.every((palabra) => largo.includes(palabra))
-    return mismoDato || (incluido && (corto.length > 1 || corto.length === largo.length || people === datos.personas))
-  })
-}
 
 /** Que la hora esté escrita en el correo: un modelo puede inventar la que falta. */
 function horaEscrita(cuerpo, hora) {
@@ -98,45 +80,15 @@ async function motivoDeRevision(env, correo, datos, tour, ahora, hablado) {
   return null
 }
 
-const cerrar = (env, id, estado, motivo, datos, reserva, ahora) =>
-  env.DB.prepare(
-    `UPDATE agente_correos SET estado = ?, motivo = ?, datos = ?, reserva_id = ?, procesado_en = ?
-     WHERE id = ? AND estado = 'pendiente'`,
-  ).bind(estado, motivo, JSON.stringify(datos), reserva, ahora, id)
-
-/** Una reserva por tour. Todas entran juntas o ninguna. */
-function crear(env, correo, datos, pedidos, hotel, ahora, solicitudes = []) {
-  const ids = pedidos.map((_, i) => `res_agente_${correo.id}${i ? `_${i + 1}` : ""}`)
-  const nota = [
-    "Reserva creada por el agente desde un correo.",
-    datos.telefono && `Teléfono: ${datos.telefono}.`,
-    datos.correo && `Correo: ${datos.correo}.`,
-    datos.notas,
-  ]
-  // El consecutivo se calcula dentro del INSERT: dos altas a la vez no toman el mismo.
-  return env.DB.batch([
-    ...pedidos.map(({ tour, fecha, hora, personas }, i) =>
-      env.DB.prepare(
-        `INSERT INTO reservations (id, organization_id, code, date, time, customer_name, people,
-           tour_id, hotel_id, pickup_point, note, payment_pending, status, net_rate_cents)
-         SELECT ?1, ?2, 'T' || (coalesce(max(cast(substr(code, 2) AS integer)), 0) + 1),
-           ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, 'confirmed', (SELECT coalesce(max(price_cents), 0) FROM tours WHERE id = ?7)
-         FROM reservations WHERE organization_id = ?2 AND code LIKE 'T%'`,
-      ).bind(ids[i], env.ORGANIZACION_ID, fecha, hora, datos.cliente, personas, tour.id, hotel?.id ?? null, hotel ? null : datos.hotel, nota.filter(Boolean).join(" ")),
-    ),
-    cerrar(env, correo.id, "reservado", null, { ...datos, reservas: ids }, ids[0], ahora),
-    ...solicitudes.map((id) => env.DB.prepare("UPDATE agente_correos SET estado = 'reservado', motivo = NULL, reserva_id = ? WHERE id = ? AND estado = 'revisar'").bind(ids[0], id)),
-  ])
-}
-
 /** Avisa que ya está en Epic. Si nadie le confirma al cliente, vuelve a sonar con los que esperan. */
 async function anunciar(env, correo, datos, pedidos, ahora) {
   await refrescar(env)
-  const confirma = (await leerAjuste(env, "responder_solo"))?.valor === "si"
+  const parque = pedidos.some(({ tour }) => esParque(tour))
+  const confirma = !parque && (await leerAjuste(env, "confirmar_solo"))?.valor === "si"
   await timbrar(env, {
-    titulo: `${pedidos.length > 1 ? `${pedidos.length} reservas` : "Reserva"} de la página: ${datos.cliente}`,
-    texto: `${pedidos.map(({ tour, fecha, hora, personas }) => `${personas} pax. ${tour.name}, ${fechaLegible(fecha)}, ${hora}`).join(". ")}. Ya está en Epic.${confirma ? "" : " Falta confirmarle al cliente."}`,
-    url: `/asistente?control=${correo.id}`, etiqueta: "clientes",
+    titulo: parque ? `¿Hay entradas del parque? ${datos.cliente}` : `${pedidos.length > 1 ? `${pedidos.length} reservas` : "Reserva"} de la página: ${datos.cliente}`,
+    texto: `${pedidos.map(({ tour, fecha, hora, personas }) => `${personas} pax. ${tour.name}, ${fechaLegible(fecha)}, ${hora}`).join(". ")}. Ya está en Epic.${parque ? " Di si hay entradas para confirmarle al cliente." : confirma ? "" : " Falta confirmarle al cliente."}`,
+    url: parque ? "/asistente?auditoria" : `/asistente?control=${correo.id}`, etiqueta: "clientes",
   })
   await env.DB.prepare("UPDATE agente_correos SET sono_en = ?, avisos = 1 WHERE id = ?").bind(ahora, correo.id).run()
 }
@@ -162,6 +114,11 @@ async function conversacion(env, cliente, correo) {
   ].sort((a, b) => a.en - b.en)
   return { previas, pendientes, respuestas, partes, ofrecido: dichos.at(-1)?.texto ?? null }
 }
+
+const NUMEROS = [[], ["one", "una?"], ["two", "dos"], ["three", "tres"], ["four", "cuatro"], ["five", "cinco"], ["six", "seis"], ["seven", "siete"], ["eight", "ocho"], ["nine", "nueve"], ["ten", "diez"]]
+/** Que el cliente haya escrito esa cantidad: "two adults". La IA puede sumar las personas de dos tours. */
+const escribioPersonas = (texto, cuantas) =>
+  new RegExp(`(?<![\\d:/.-])\\b(?:${[cuantas, ...(NUMEROS[cuantas] ?? [])].join("|")})\\s+(?:of us|people|persons?|adults?|guests?|pax|personas?|adult[oa]s?)\\b`, "i").test(texto)
 
 /** Un cliente que contesta: si confirma con todo claro, la reserva se hace. Si no, espera con lo que pregunta. */
 async function atenderRespuesta(env, correo, cliente, { previas, pendientes, respuestas, partes, ofrecido }, catalogo, ahora) {
@@ -190,12 +147,21 @@ async function atenderRespuesta(env, correo, cliente, { previas, pendientes, res
   // Pidió el mismo tour para varios días y elige uno: los demás ya no cuentan.
   const elegido = (uno) => !repetido(uno) || !elegidas.some(({ id, fecha }) => id === uno.tour.id && antes.some((otro) => otro.tour?.id === id && otro.fecha === fecha)) || elegidas.some(({ id, fecha }) => id === uno.tour.id && fecha === uno.fecha)
   const dia = (fecha) => fecha && new RegExp(`(?<!\\d)0?${Number(fecha.slice(8))}(?!\\d)`).test(escrito)
+  const eran = (uno) => antes.find(({ tour }) => tour && tour.id === uno.tour?.id)?.personas ?? base.personas ?? null
+  let sinEscribir = null
+  /** Un número de personas distinto solo vale si el cliente lo escribió así. */
+  const van = (uno, una) => {
+    const leidas = una?.personas ?? leido?.personas
+    if (!eran(uno) || !leidas || leidas === eran(uno) || escribioPersonas(escrito, leidas)) return leidas ?? eran(uno)
+    sinEscribir = leidas
+    return eran(uno)
+  }
   /** Una fecha nueva solo vale si el cliente escribió ese día. */
   const conLoNuevo = (uno) => {
     const suyas = elegidas.filter(({ id }) => id === uno.tour?.id)
     const una = suyas.find(({ fecha }) => fecha === uno.fecha) ?? suyas[0]
     const fecha = una?.fecha ?? (antes.length === 1 ? leido?.fecha : null)
-    return { tour: uno.escrito, fecha: fecha && (fecha === uno.fecha || dia(fecha)) ? fecha : (uno.fecha ?? null), hora: una?.hora ?? (antes.length === 1 ? leido?.hora : null) ?? uno.hora ?? null, personas: leido?.personas ?? uno.personas ?? null }
+    return { tour: uno.escrito, fecha: fecha && (fecha === uno.fecha || dia(fecha)) ? fecha : (uno.fecha ?? null), hora: una?.hora ?? (antes.length === 1 ? leido?.hora : null) ?? uno.hora ?? null, personas: van(uno, una) }
   }
   const nuevos = elegidas.filter(({ id }) => !antes.some(({ tour }) => tour?.id === id)).map((una) => ({ escrito: una.tour, tour: { id: una.id }, fecha: una.fecha }))
   const pedidos = [...antes.filter(elegido), ...nuevos].map(conLoNuevo)
@@ -208,6 +174,7 @@ async function atenderRespuesta(env, correo, cliente, { previas, pendientes, res
     const hablado = { cliente: [...partes.filter(({ de }) => de === "cliente").map(({ texto }) => texto), escrito].join("\n"), ofrecido, varios: pedidos.length > 1 }
     const listos = pedidos.map((uno) => ({ ...uno, tour: delCatalogo(catalogo.tours, uno.tour) }))
     const motivos = elegidas.length && listos.some(({ tour }) => !elegidas.some(({ id }) => id === tour?.id)) ? ["No queda claro si quiere todos los tours que pidió."] : []
+    if (sinEscribir) motivos.push(`Antes eran ${pedidos[0].personas} personas y ahora leo ${sinEscribir}. Confirma cuántas van.`)
     for (const uno of listos) {
       const problema = await motivoDeRevision(env, correo, { ...datos, tipo: "reserva", tours: [uno.tour?.name ?? "?"], fecha: uno.fecha, hora: uno.hora, personas: uno.personas }, uno.tour, ahora, hablado)
       if (problema) motivos.push(listos.length > 1 && uno.tour ? `${uno.tour.name}: ${problema}` : problema)
@@ -231,10 +198,39 @@ async function sinFormulario(env, correo, catalogo, ahora) {
   if (charla.previas.length) return atenderRespuesta(env, correo, correo.remitente, charla, catalogo, ahora)
   const datos = await leerReserva(env, correo)
   if (datos?.tipo !== "reserva" || !datos.tours.length) return descartar(env, correo, "No es una solicitud de tour.", ahora)
-  datos.tour_id = delCatalogo(catalogo.tours, datos.tours[0])?.id ?? null
+  const tour = delCatalogo(catalogo.tours, datos.tours[0])
+  datos.tour_id = tour?.id ?? null
   datos.correo = correo.remitente
+  const motivo = datos.preguntas.length ? "Hace una pregunta." : await motivoDeRevision(env, correo, datos, tour, ahora, { cliente: loNuevo(correo.cuerpo) })
+  if (!motivo) {
+    const pedidos = [{ tour, fecha: datos.fecha, hora: datos.hora, personas: datos.personas }]
+    await crear(env, correo, datos, pedidos, delCatalogo(catalogo.hoteles, datos.hotel), ahora)
+    return anunciar(env, correo, datos, pedidos, ahora)
+  }
   datos.cliente ??= correo.remitente
-  await cerrar(env, correo.id, "revisar", "Escribió directo al correo, sin pasar por la página.", datos, null, ahora).run()
+  await cerrar(env, correo.id, "revisar", `Escribió directo al correo, sin pasar por la página. ${motivo}`, datos, null, ahora).run()
+}
+
+/** El aviso de la página de pago. Sus datos se leen tal cual, sin la IA. */
+function datosDelPago({ cuerpo }) {
+  const campo = (nombre) => new RegExp(`^${nombre}\\s+(.+)$`, "im").exec(cuerpo)?.[1].trim() ?? null
+  const personas = Number(campo("Passengers"))
+  const fecha = campo("Date")
+  return {
+    tipo: "reserva", tours: [campo("Tour")].filter(Boolean), fecha: /^\d{4}-\d{2}-\d{2}$/.test(fecha ?? "") ? fecha : null, hora: null, cliente: campo("Name"), personas: Number.isInteger(personas) && personas > 0 ? personas : null,
+    telefono: campo("Phone"), correo: campo("Email"), hotel: campo("Staying at"), notas: sinDocumentos(campo("Comments") ?? "") || null, duda: null, pagado: campo("Total"),
+  }
+}
+
+/** Un pago real de un cliente: la página de pago no pide la hora, así que una persona la pone. */
+async function atenderPago(env, correo, catalogo, ahora) {
+  const datos = datosDelPago(correo)
+  if (/^\s*\[test\]/i.test(correo.asunto)) return cerrar(env, correo.id, "descartado", "Es un pago de prueba. No se agenda.", datos, null, ahora).run()
+  const tour = delCatalogo(catalogo.tours, datos.tours[0])
+  datos.tour_id = tour?.id ?? null
+  const igual = tour && datos.fecha && (await repetida(env, datos, tour))
+  const motivo = igual ? `Ya existe la reserva ${igual.code} de ${igual.customer_name}. Anota el pago ahí.` : await motivoDeRevision(env, correo, datos, tour, ahora)
+  await cerrar(env, correo.id, "revisar", `Pagó en línea ${datos.pagado ?? "su tour"}. ${motivo}`, datos, null, ahora).run()
 }
 
 /** Cada correo termina en una reserva, en el aviso al dueño o descartado por publicidad. */
@@ -251,6 +247,10 @@ export async function procesarCorreos(env, ahora) {
   const [tours, hoteles] = await Promise.all([catalogo("tours"), catalogo("hotels")])
   const deEpic = { tours: tours.results, hoteles: hoteles.results }
   for (const correo of correos) {
+    if (/^\s*(\[test\]\s*)?payment received\b/i.test(correo.asunto) && autorizado(env, correo.remitente)) {
+      await atenderPago(env, correo, deEpic, ahora)
+      continue
+    }
     // Las respuestas de una conversación ya empezada no son solicitudes nuevas.
     if (!/^\s*new reservation/i.test(correo.asunto)) {
       const solicitud = await solicitudDe(env, correo)

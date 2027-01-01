@@ -20,6 +20,7 @@ import { planear } from "./plan.js"
 import { cambiarPrecio, verPrecios } from "./precios.js"
 import { buscarReservas, filtroUtil, leerReservas, tablaReservas } from "./reservas.js"
 import { mostrar, NOMBRES } from "./valores.js"
+import { agendar, cambiarAgregada, responderCupo, verAuditoria } from "./historial.js"
 
 const FILAS_VISIBLES = 60
 
@@ -264,6 +265,22 @@ const rutas = {
     return respuesta
   },
   "GET ingresadas": ({ env }) => verIngresadas(env),
+  "GET auditoria": ({ env, catalogos, usuario }) => verAuditoria(env, catalogos, usuario),
+  async "POST agendar"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
+    await agendar(env, catalogos, cuerpo, usuario, nombre, ahora)
+    await refrescar(env)
+    return verControl(env, catalogos, usuario, ahora)
+  },
+  async "POST agregada"({ env, catalogos, usuario, ahora, cuerpo }) {
+    await cambiarAgregada(env, cuerpo, usuario, ahora)
+    await refrescar(env)
+    return verAuditoria(env, catalogos, usuario)
+  },
+  async "POST cupo"({ env, catalogos, usuario, nombre, ahora, cuerpo }) {
+    await responderCupo(env, cuerpo, usuario, nombre, ahora)
+    await refrescar(env)
+    return verAuditoria(env, catalogos, usuario)
+  },
   "GET historial": async ({ env }) => ({ cambios: await historial(env) }),
   async "GET hoy"({ env, catalogos, ahora }) {
     await vaciarEliminadas(env, ahora)

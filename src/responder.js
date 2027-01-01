@@ -42,7 +42,7 @@ const T = {
     y: "and", o: "or", hola: "Hello", gracias: "Thank you for your request", graciasOtra: "Thank you for your reply", perdon: ", and sorry for the wait",
     confirmada: (n) => (n > 1 ? "Your bookings are confirmed:" : "Your booking is confirmed:"),
     recogida: (hotel) => `We will pick you up at ${hotel}.`,
-    entradas: "We will get your park tickets next. If they are sold out for that day, we will write to you right away.",
+    entradas: "Your park entrance is included.",
     cambios: "If you need to change anything, just reply to this email.",
     plan: (tour, fecha, hora) => `We can plan your ${tour} tour for ${fecha}${hora ? `, at ${hora}` : ""}.`,
     sinFecha: (tour) => `We would love to take you on our ${tour} tour.`,
@@ -70,7 +70,7 @@ const T = {
     y: "y", o: "o", hola: "Hola", gracias: "Gracias por tu solicitud", graciasOtra: "Gracias por tu respuesta", perdon: ", y disculpa la espera",
     confirmada: (n) => (n > 1 ? "Tus reservas están confirmadas:" : "Tu reserva está confirmada:"),
     recogida: (hotel) => `Pasamos por ti a ${hotel}.`,
-    entradas: "Ahora vamos a comprar tus entradas al parque. Si ya no quedan para ese día, te escribimos de inmediato.",
+    entradas: "La entrada al parque está incluida.",
     cambios: "Si necesitas cambiar algo, responde a este correo.",
     plan: (tour, fecha, hora) => `Podemos hacer tu tour (${tour}) el ${fecha}${hora ? `, a las ${hora}` : ""}.`,
     sinFecha: (tour) => `Con gusto te llevamos a nuestro tour (${tour}).`,
@@ -177,7 +177,7 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
   const ultima = filas.at(-1).datos
   const ids = filas.filter(({ estado }) => estado === "reservado").flatMap(({ datos, reserva_id }) => datos.reservas ?? [reserva_id])
   const { results: hechas } = ids.length
-    ? await env.DB.prepare(`SELECT r.code, r.date, r.time, r.people, r.net_rate_cents, r.tour_id, h.name AS hotel FROM reservations r LEFT JOIN hotels h ON h.id = r.hotel_id
+    ? await env.DB.prepare(`SELECT r.code, r.date, r.time, r.people, r.net_rate_cents, r.tour_id, h.name AS hotel, c.reserva_id IS NOT NULL AND c.hay IS NULL AS falta FROM reservations r LEFT JOIN hotels h ON h.id = r.hotel_id LEFT JOIN agente_cupos c ON c.reserva_id = r.id
         WHERE r.id IN (SELECT value FROM json_each(?)) AND r.status <> 'cancelled' ORDER BY r.date, r.time`).bind(JSON.stringify(ids)).all()
     : { results: [] }
   const reservas = hechas.flatMap((fila) => {
@@ -185,6 +185,8 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     return tour && fila.time ? [{ tour, codigo: fila.code, fecha: fila.date, hora: fila.time, personas: fila.people, precio: fila.net_rate_cents / 100 }] : []
   })
   if (ids.length && !reservas.length) porque.push("La reserva ya no está en Epic.")
+  const sinEntradas = hechas.some(({ falta }) => falta)
+  if (sinEntradas) porque.push("Falta que Dennis diga si hay entradas del parque.")
   const abiertas = filas.filter(({ estado }) => estado === "revisar")
   const todos = pedidosDe(abiertas, de.tours)
   const pedidos = []
@@ -235,7 +237,9 @@ export async function prepararRespuesta(env, grupo, de, ahora) {
     personas: pedidos.every((una) => una.personas === personas) ? personas : null, hotel, reservas, pedidos, faltan,
   }
   const final = T[idioma] ? idioma : "en"
-  return { id: filas.at(-1).id, idioma: final, tema: reservas.length && !pedidos.length ? "reserva" : "solicitud", texto: escribir(final, partes), es: escribir("es", partes), porque: [...new Set(porque)] }
+  // Solo lo que el cliente ya aceptó, al precio publicado en la página.
+  const confirmable = reservas.length > 0 && !abiertas.length && !porque.length && !preguntas.size && de.impuesto !== undefined && reservas.every(({ tour, precio }) => precio && precio === hechosDe(tour)?.web)
+  return { sinEntradas, confirmable, id: filas.at(-1).id, idioma: final, tema: reservas.length && !pedidos.length ? "reserva" : "solicitud", texto: escribir(final, partes), es: escribir("es", partes), porque: [...new Set(porque)] }
 }
 
 /** Con el permiso del dueño, le responde sola a quien escribió después del permiso. Ante cualquier duda, la deja en Control. */
@@ -255,6 +259,22 @@ export async function responderSolo(env, ahora) {
     if (problema) continue
     enviados++
     await empujar(env, { titulo: `Le respondí a ${grupo.cliente}`, texto: respuesta.es.split("\n\n").slice(2, 4).join(" ").slice(0, 220), url: "/asistente?control", etiqueta: `respuesta-${respuesta.id}` })
+  }
+}
+
+/** Un cliente que ya aceptó todo recibe su confirmación sin esperar. Un parque nacional espera a que el dueño diga que hay entradas. */
+export async function confirmarSolo(env, ahora) {
+  const permiso = await leerAjuste(env, "confirmar_solo")
+  if (permiso?.valor !== "si") return
+  // Solo a quien ya contestó aceptando: un cliente nuevo espera al dueño. Si una persona la agendó a mano, esa persona le responde.
+  const grupos = (await clientesEsperando(env, ahora)).filter(({ correo, filas }) => correo && filas.some(({ datos }) => datos.tipo === "respuesta") && filas.every(({ estado, remitente, procesado_en, datos }) => estado === "reservado" && remitente && procesado_en > permiso.cambiado_en && !datos.agendada_por))
+  if (!grupos.length) return
+  const de = await fuentes(env)
+  for (const grupo of grupos.slice(0, 5)) {
+    const respuesta = await prepararRespuesta(env, grupo, de, ahora)
+    if (!respuesta.confirmable || (await yaLeEscribieron(env, grupo.correo, grupo.desde))) continue
+    if (await preguntar(env, grupo.filas.at(-1), respuesta, "agente", ahora)) continue
+    await empujar(env, { titulo: `Le confirmé a ${grupo.cliente}`, texto: respuesta.es.split("\n\n")[2].slice(0, 220), url: "/asistente?auditoria", etiqueta: `confirmada-${respuesta.id}` })
   }
 }
 

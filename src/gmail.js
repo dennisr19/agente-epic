@@ -53,7 +53,9 @@ export async function importarCorreos(env, ahora) {
     // Lo que escriban los clientes que ya pidieron algo, con cualquier asunto.
     conocidos.length && `{${conocidos.map((correo) => `from:${correo}`).join(" ")}} after:${segundos - SEMANA}`,
     // Quien le escribe directo a Epic pidiendo un tour, sin pasar por la página.
-    dominio && `to:${dominio} -from:${dominio} -category:promotions -category:social -category:forums {tour tours reserva reservar booking book kayak rainmaker "manuel antonio"} after:${segundos - 2 * 86_400}`,
+    dominio && `to:${dominio} -from:${dominio} -category:promotions -category:social -category:forums {tour tours reserva reservar booking book kayak rainmaker "manuel antonio"} after:${segundos - SEMANA}`,
+    // Lo que avisa la página de pago.
+    dominio && `from:${dominio} subject:"payment received" after:${segundos - SEMANA}`,
   ].filter(Boolean)
   const messages = []
   for (const q of consultas) messages.push(...((await gmail(`/messages?${new URLSearchParams({ q: `${q} -in:sent -in:drafts`, maxResults: "100" })}`)).messages ?? []))

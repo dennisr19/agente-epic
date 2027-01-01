@@ -5,7 +5,7 @@ import { leerReservas, nombreDe, sinAsignar } from "./reservas.js"
 const DIAS_GUARDADA = 30
 const UN_DIA = 86_400_000
 /** Lo que el agente anotó de una reserva. Se queda mientras se pueda recuperar. */
-const ANOTADO = ["agente_entradas", "agente_compras", "agente_pedidos", "agente_autores", "agente_solicitudes", "agente_recogidas"]
+const ANOTADO = ["agente_entradas", "agente_compras", "agente_pedidos", "agente_autores", "agente_solicitudes", "agente_recogidas", "agente_cupos"]
 
 /** Pasados los 30 días se borra de verdad, con los pasaportes. */
 export async function vaciarEliminadas(env, ahora) {

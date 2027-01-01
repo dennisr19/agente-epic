@@ -61,6 +61,9 @@ const porNombreEscrito = (clave) => Object.keys(HECHOS).find((tour) => [HECHOS[t
 /** El parque Manuel Antonio no abre los martes. */
 export const estaCerrado = (tour, fecha) => Boolean(fecha && diaDeSemana(fecha) === 2 && /^manuel antonio\b/.test(simplificar(tour?.name ?? "")))
 
+/** Los tours que necesitan entradas de un parque nacional: se pueden agotar, y nadie los confirma sin el dueño. */
+export const esParque = (tour) => /^manuel\b|corcovado/.test(simplificar(tour?.name ?? ""))
+
 export function delCatalogo(catalogo, nombre) {
   if (!nombre) return undefined
   const clave = simplificar(nombre)
