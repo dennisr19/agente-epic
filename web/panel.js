@@ -1265,7 +1265,7 @@
 
   /** Con la sección abierta, lo nuevo aparece solo. No se toca nada si la persona está escribiendo. */
   const alDiaHoteles = setInterval(async () => {
-    const ocupada = () => !vistaHoteles.isConnected || document.visibilityState !== "visible" || ventana.open || [...vistaHoteles.querySelectorAll("input")].some((campo) => campo.value || campo === document.activeElement) || vistaHoteles.contains(document.activeElement) && document.activeElement.tagName === "SELECT" || vistaHoteles.querySelector("button:disabled")
+    const ocupada = () => !vistaHoteles.isConnected || document.visibilityState !== "visible" || ventana.open || document.querySelector(".reloj") || [...vistaHoteles.querySelectorAll("input")].some((campo) => campo.value || campo === document.activeElement) || vistaHoteles.contains(document.activeElement) && document.activeElement.tagName === "SELECT" || vistaHoteles.querySelector("button:disabled")
     if (ocupada()) return
     const datos = await pedir("hoteles").catch(() => null)
     if (datos && !ocupada()) pintarHoteles(datos)

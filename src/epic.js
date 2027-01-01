@@ -36,7 +36,7 @@ export const ajustes = (env) => ({
   ...whatsapp(env),
 })
 
-const PANEL = `<link rel="stylesheet" href="/api/agente/panel.css"><script src="/api/agente/panel.js" defer onerror="document.querySelector('link[href=\\'/api/agente/panel.css\\']').remove()"></script>`
+const PANEL = `<link rel="stylesheet" href="/api/agente/panel.css"><script src="/api/agente/panel.js" defer onerror="document.querySelector('link[href=\\'/api/agente/panel.css\\']').remove()"></script><script src="/api/agente/reloj.js" defer></script>`
 
 /** Pone el panel en las páginas de Epic. Si no carga, la sección de siempre vuelve a verse. Antes de iniciar sesión solo va lo de instalar la app. */
 const conPanel = (respuesta, dentro) =>
@@ -59,9 +59,9 @@ export const conAgente = (epic, panel) => ({
   ...epic,
   async fetch(peticion, env, ctx) {
     const { pathname, searchParams } = new URL(peticion.url)
-    const tipo = { "/api/agente/panel.css": "css", "/api/agente/panel.js": "javascript" }[pathname]
+    const tipo = { "/api/agente/panel.css": "css", "/api/agente/panel.js": "javascript", "/api/agente/reloj.js": "reloj" }[pathname]
     if (tipo)
-      return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo}; charset=utf-8`, "Cache-Control": "no-cache" } })
+      return new Response(panel[tipo], { headers: { "Content-Type": `text/${tipo === "css" ? "css" : "javascript"}; charset=utf-8`, "Cache-Control": "no-cache" } })
     const archivo = peticion.method === "GET" && (await archivoDeLaApp(pathname, searchParams.get("a")))
     if (archivo) return archivo
     const [, cual] = /^\/(h\/[^/]+|guia|mapa)\/\w+$/.exec(pathname) ?? []

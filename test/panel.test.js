@@ -264,7 +264,7 @@ test("solo el dueño autoriza, y solo lo que tiene en pantalla", async () => {
   const { autorizada, envios } = await autorizarOperacion(env, catalogos, { fecha, asignaciones }, "dueno@epic.test", AHORA)
   assert.equal(autorizada.usuario, "dueno@epic.test")
   assert.deepEqual(envios.map(({ guia, estado }) => [guia, estado]), [["César Solano", "manual"]])
-  assert.match(envios[0].texto, /07:30, Manuel Antonio, Juan Pérez, 2 pax\n/)
+  assert.match(envios[0].texto, /7:30 a\. m\., Manuel Antonio, Juan Pérez, 2 pax\n/)
 })
 
 const FOTO = "data:image/jpeg;base64,AAAA"
@@ -326,7 +326,7 @@ test("prepara el resumen de un día para el WhatsApp de quien lo pide", async ()
   base.exec("UPDATE guides SET phone = '8888 1234' WHERE id = 'g2'")
   const { whatsapp } = await pregunta("quiero enviarme un resumen al whatssap de la operación del martes", "operacion")
   assert.equal(whatsapp.telefono, "50688881234")
-  assert.match(whatsapp.texto, /^\*Operación del 12\/01\/2027\*\n3 reservas, 7 pax\n\n\*07:30 /)
+  assert.match(whatsapp.texto, /^\*Operación del 12\/01\/2027\*\n3 reservas, 7 pax\n\n\*7:30 a\. m\., Manuel/)
   assert.match(whatsapp.texto, /Juan Pérez, 2 pax, .*SIN GUÍA|Juan Pérez, 2 pax, SIN GUÍA/)
   assert.equal((await pregunta("mándame la operación al whatsapp", "whatsapp", "otra@epic.test")).whatsapp.telefono, null)
   assert.equal((await pregunta("manda la operación a los guías por whatsapp", "whatsapp")).operacion, "2027-01-12")

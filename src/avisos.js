@@ -1,7 +1,10 @@
 import { SOLICITUDES } from "./clientes.js"
 import { escaparHtml } from "./texto.js"
+import { enDoce } from "./tiempo.js"
 
 export async function enviarCorreo(env, { asunto, html, clave, para = env.CORREO_DUENO, responderA }) {
+  // Al cliente se le escribe con la hora en su idioma; al equipo, siempre con a. m. o p. m.
+  const leer = para === env.CORREO_DUENO ? enDoce : (texto) => texto
   const respuesta = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -10,7 +13,7 @@ export async function enviarCorreo(env, { asunto, html, clave, para = env.CORREO
       // Un reintento con la misma clave no manda el correo dos veces.
       "Idempotency-Key": clave,
     },
-    body: JSON.stringify({ from: env.CORREO_DESDE, to: para, reply_to: responderA, subject: asunto, html }),
+    body: JSON.stringify({ from: env.CORREO_DESDE, to: para, reply_to: responderA, subject: leer(asunto), html: leer(html) }),
     signal: AbortSignal.timeout(15_000),
   })
   if (!respuesta.ok) throw new Error(`Resend HTTP ${respuesta.status}`)

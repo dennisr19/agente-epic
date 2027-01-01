@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..900&display=swap">
 <style>
-:root { color-scheme: dark; --noche: #0c0a09; --carta: #1a1715; --alta: #26211e; --linea: #3b3531; --tinta: #fafaf9; --tenue: #b8b0a9; --lima: #bbf451; --menta: #2ee6a6; --ambar: #ffc53d; --mal: #ff9a8f; }
+:root { color-scheme: dark; --noche: #0c0a09; --carta: #1a1715; --alta: #26211e; --linea: #3b3531; --tinta: #fafaf9; --tenue: #b8b0a9; --lima: #bbf451; --menta: #2ee6a6; --ambar: #ffc53d; --mal: #ff9a8f; --sobre-lima: #1a2405; }
 * { box-sizing: border-box; margin: 0; min-width: 0; }
 body { background: var(--noche); color: var(--tinta); font: 16px/1.45 Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -79,10 +79,11 @@ fieldset > h2, .campos > h2 { margin-bottom: 14px; }
 .opcion { min-height: 52px; padding: 0 20px; border-radius: 99px; border: 1.5px solid var(--linea); background: var(--carta); font-weight: 700; font-variant-numeric: tabular-nums; }
 .dia[aria-pressed=true], .dia[aria-pressed=true]:hover, .opcion[aria-pressed=true] { background: var(--lima); border-color: var(--lima); color: #1a2405; }
 .otra { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--tenue); font-weight: 600; }
-.otra input { width: auto; flex: 1; max-width: 220px; }
-input, select, textarea { width: 100%; min-height: 54px; padding: 13px 16px; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
+.otra .reloj-campo { width: auto; flex: 1; max-width: 220px; font-weight: 700; }
+.otra .reloj-campo:not(.vacio) { border-color: var(--lima); color: var(--tinta); }
+input, select, textarea, .reloj-campo { width: 100%; min-height: 54px; padding: 13px 16px; border: 1.5px solid var(--linea); border-radius: 16px; background: var(--carta); }
 input:focus, select:focus, textarea:focus { border-color: var(--lima); outline: 0; }
-input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; }
+input[type=date] { -webkit-appearance: none; appearance: none; }
 ::placeholder { color: #8f8780; }
 textarea { min-height: 92px; resize: vertical; display: block; }
 .campos { display: grid; gap: 16px; }
@@ -149,7 +150,7 @@ dialog ol { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
 dialog { width: min(480px, 100vw); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); border: 1px solid var(--linea); border-radius: 26px 26px 0 0; background: var(--carta); color: inherit; overflow-y: auto; }
 dialog::backdrop { background: rgb(12 10 9 / .75); }
 dialog form { display: grid; gap: 16px; }
-dialog input, dialog select, dialog textarea { background: var(--noche); }
+dialog input, dialog select, dialog textarea, dialog .reloj-campo { background: var(--noche); }
 dialog .fila > * { flex: 1; }
 #cambio-tipo .opcion { padding: 0 10px; }
 #cambio-ideas > * { flex: none; }
@@ -241,6 +242,7 @@ dialog .fila > * { flex: 1; }
   <button class="fuerte">Entendido</button>
 </form></dialog>
 </main>
+<script src="/api/agente/reloj.js" defer></script>
 <script>
 const $ = (id) => document.getElementById(id)
 const nodo = (etiqueta, clase, texto) => Object.assign(document.createElement(etiqueta), { className: clase ?? "", textContent: texto ?? "" })

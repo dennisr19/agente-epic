@@ -1,7 +1,7 @@
 import { enviarCorreo, puedeAvisar } from "./avisos.js"
 import { asegurarEquipo } from "./mapa.js"
 import { escaparHtml, numeroWhatsApp, simplificar } from "./texto.js"
-import { enCostaRica, fechaLegible, sumarDias } from "./tiempo.js"
+import { enCostaRica, enDoce, fechaLegible, sumarDias } from "./tiempo.js"
 
 /** Meta limita el mensaje a 1.024 caracteres; esto deja aire para el texto fijo. */
 const LIMITE_TOURS = 800
@@ -45,7 +45,7 @@ export async function salidas(env, fecha) {
 /** En una sola línea: las variables de una plantilla de Meta no admiten saltos. */
 const describir = (salida) =>
   [
-    salida.time || "Hora por confirmar",
+    enDoce(salida.time) || "Hora por confirmar",
     salida.tour ?? "tour por confirmar",
     salida.cliente,
     `${salida.people} pax`,
@@ -63,7 +63,7 @@ export async function resumenDelDia(env, fecha) {
   if (!filas.length) return null
   const grupos = new Map()
   for (const fila of filas) {
-    const titulo = `${fila.time || "Hora por confirmar"} ${fila.tour?.trim() ?? "Tour por confirmar"}`
+    const titulo = `${enDoce(fila.time) || "Hora por confirmar"}, ${fila.tour?.trim() ?? "Tour por confirmar"}`
     grupos.set(titulo, [...(grupos.get(titulo) ?? []), fila])
   }
   const reservas = `${filas.length} ${filas.length === 1 ? "reserva" : "reservas"}`

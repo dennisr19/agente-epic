@@ -269,7 +269,7 @@ test("con WhatsApp conectado, autorizar envía una vez y después solo a quien l
   assert.equal(enviados.meta[0].to, "50688887777")
   const [nombre, fecha, tours] = enviados.meta[0].template.components[0].parameters.map(({ text }) => text)
   assert.deepEqual([nombre, fecha], ["Ana <Guía>", "11/01/2027"])
-  assert.equal(tours, "07:30, Manuel Antonio, Uno, 2 pax, hotel Los Altos, chofer Chofer | 13:00, Rainmaker, Dos, 3 pax, recogida Muelle")
+  assert.equal(tours, "7:30 a. m., Manuel Antonio, Uno, 2 pax, hotel Los Altos, chofer Chofer | 1:00 p. m., Rainmaker, Dos, 3 pax, recogida Muelle")
   assert.equal((await estados())["Ana <Guía>"], "enviado")
 
   base.exec("UPDATE reservations SET time = '08:00' WHERE id = 'r1'")

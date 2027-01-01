@@ -22,4 +22,8 @@ export function momentoSalida(fecha, hora) {
   return momento
 }
 
+/** Las personas leen la hora con a. m. o p. m.; por dentro sigue siendo HH:MM. Deja igual lo que ya lo dice. */
+export const enDoce = (texto) =>
+  texto?.replace(/(^|[^\d:.])([01]\d|2[0-3]):([0-5]\d)(?!:?\d)(?!\s*[ap]\.?\s?m\b)(\.(?=\s|$|<))?/gi, (_, antes, horas, minutos) => `${antes}${horas % 12 || 12}:${minutos} ${horas < 12 ? "a. m." : "p. m."}`)
+
 export const fechaLegible = (fecha) => fecha.split("-").reverse().join("/")

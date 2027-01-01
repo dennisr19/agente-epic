@@ -183,7 +183,7 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 .ea-buscada { background: var(--accent); }
 .ea-seccion .ea-opciones { align-items: center; }
 .ea-seccion .ea-pie > :is(select, input) { flex: 1 1 200px; width: auto; min-height: 42px; }
-.ea-pie > input { padding: 0 12px; border: 1px solid var(--input); border-radius: 10px; background: var(--card); }
+.ea-pie > input, .ea-pie > .reloj-campo { min-height: 42px; padding: 0 12px; border: 1px solid var(--input); border-radius: 10px; background: var(--card); }
 .ea-redaccion { padding: 0 16px; font-size: 14px; }
 .ea-redaccion label { display: block; margin-top: 14px; }
 .ea-antes { padding: 12px 14px; border: 1px solid var(--input); border-radius: 10px; }
@@ -290,5 +290,5 @@ main th[aria-label="Abrir reserva"] { width: 80px; }
 @media (max-width: 760px) { .ea-registro > summary { grid-template-columns: minmax(0, 1fr) auto; } .ea-registro > summary > :nth-child(even) { text-align: right; } }
 .ea-agendar { display: grid; grid-template-columns: minmax(0, 2fr) 170px 130px 100px auto; align-items: end; gap: 10px 12px; padding: 12px 16px; border-top: 1px solid var(--border); }
 .ea-agendar label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
-.ea-agendar :is(input, select) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); font-size: 16px; }
+.ea-agendar :is(input, select, .reloj-campo) { width: 100%; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); font-size: 16px; }
 @media (max-width: 760px) { .ea-agendar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ea-agendar label:first-child { grid-column: 1 / -1; } }

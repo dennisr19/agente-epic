@@ -1,3 +1,5 @@
+import { enDoce } from "./tiempo.js"
+
 // Avisos al teléfono (Web Push): el texto va cifrado para cada aparato, RFC 8291 y RFC 8292.
 const CLAVE = "llaves_avisos"
 const CURVA = { name: "ECDSA", namedCurve: "P-256" }
@@ -69,7 +71,7 @@ async function enviar(env, firma, aparato, aviso) {
       Authorization: await firmar(firma, aparato.endpoint, Date.now()),
       "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high",
     },
-    body: await cifrar(JSON.stringify(aviso), aparato),
+    body: await cifrar(JSON.stringify({ ...aviso, titulo: enDoce(aviso.titulo), texto: enDoce(aviso.texto) }), aparato),
     signal: AbortSignal.timeout(10_000),
   })
   // La persona quitó el permiso o borró la app: ese aparato ya no existe.
